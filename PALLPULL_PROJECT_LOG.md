@@ -34,3 +34,11 @@
 - Replace placeholder character with four distinct character models.
 - Add automated build checks and repository documentation.
 - Keep this file updated after each milestone.
+
+
+## Stage 2 progress — GPX import foundation
+- Added a browser-side GPX parser for track points and route points.
+- Calculates route distance, cumulative ascent/descent, and min/max elevation when elevation samples exist.
+- Added GPX file selection (15 MB limit), route summary, elevation profile, and a visible route overlay in the 3D scene.
+- Current limitation: route overlay is fitted to the existing procedural placeholder terrain. It is not yet aligned to real DEM elevation or OSM terrain/features. Large-scale route map projection is simplified for the prototype.
+- Next: validate GPX import in browser, then connect DEM elevation tiles and OSM features with caching and chunk loading.
