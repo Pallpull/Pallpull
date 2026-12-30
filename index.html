@@ -43,6 +43,14 @@
             <option value="medium" selected>Medium</option>
             <option value="high">High</option>
           </select>
+          <div class="gpx-import">
+            <label for="gpx-file">IMPOR RUTE GPX</label>
+            <input id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" />
+            <div id="gpx-status">Belum ada rute dipilih</div>
+            <div id="gpx-stats" class="gpx-stats"></div>
+            <div id="gpx-profile" class="gpx-profile"></div>
+            <small>Catatan: jalur GPX ditampilkan pada terrain prototipe; elevasi DEM dan peta OSM belum aktif.</small>
+          </div>
           <button id="play">MULAI MENJELAJAH</button>
           <small>Prototype Tahap 1 · Build 0.1.0</small>
         </div>
