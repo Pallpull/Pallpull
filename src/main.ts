@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { parseGPX, type GPXRoute } from './gpx';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -101,6 +102,95 @@ const cameraDesired=new THREE.Vector3();
 const characterSelect=document.querySelector<HTMLSelectElement>('#character')!;
 characterSelect.addEventListener('change',()=>{const colors=[0xd45a36,0x3276a1,0xb65a85,0x9670b7];bodyMat.color.setHex(colors[Number(characterSelect.value)]);});
 document.querySelector<HTMLSelectElement>('#quality')!.addEventListener('change',(e)=>{const q=(e.target as HTMLSelectElement).value;renderer.setPixelRatio(Math.min(devicePixelRatio,q==='low'?1:q==='high'?2:1.5));sun.shadow.mapSize.set(q==='low'?512:q==='high'?2048:1024,q==='low'?512:q==='high'?2048:1024);});
+
+
+const gpxInput = document.querySelector<HTMLInputElement>('#gpx-file')!;
+const gpxStatus = document.querySelector<HTMLElement>('#gpx-status')!;
+const gpxStats = document.querySelector<HTMLElement>('#gpx-stats')!;
+const gpxProfile = document.querySelector<HTMLElement>('#gpx-profile')!;
+let importedRoute: GPXRoute | null = null;
+let importedRouteMesh: THREE.Mesh | null = null;
+
+function renderGpxProfile(route: GPXRoute): void {
+  if (route.minElevationM === null || route.maxElevationM === null) {
+    gpxProfile.innerHTML = '<span>File ini tidak menyertakan data elevasi.</span>';
+    return;
+  }
+  const values = route.points.flatMap((point) => point.ele === null ? [] : [point.ele]);
+  const min = route.minElevationM;
+  const range = Math.max(1, route.maxElevationM - min);
+  const sampled = values.filter((_, index) => index % Math.max(1, Math.ceil(values.length / 90)) === 0);
+  const points = sampled.map((value, index) => {
+    const x = sampled.length < 2 ? 0 : index / (sampled.length - 1) * 300;
+    const y = 54 - ((value - min) / range) * 44;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  gpxProfile.innerHTML = `<svg viewBox="0 0 300 60" role="img" aria-label="Profil elevasi GPX"><polyline points="${points}" fill="none" stroke="#c0df8c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><small>${Math.round(min)} m — ${Math.round(route.maxElevationM)} m</small>`;
+}
+
+function showGpxRoute(route: GPXRoute): void {
+  if (importedRouteMesh) {
+    scene.remove(importedRouteMesh);
+    importedRouteMesh.geometry.dispose();
+    (importedRouteMesh.material as THREE.Material).dispose();
+  }
+
+  const centerLat = route.points.reduce((sum, point) => sum + point.lat, 0) / route.points.length;
+  const centerLon = route.points.reduce((sum, point) => sum + point.lon, 0) / route.points.length;
+  const cosLat = Math.cos(centerLat * Math.PI / 180);
+  const projected = route.points.map((point) => ({
+    x: (point.lon - centerLon) * 111320 * cosLat,
+    z: -(point.lat - centerLat) * 111320,
+  }));
+  const extent = Math.max(
+    ...projected.map((point) => Math.abs(point.x)),
+    ...projected.map((point) => Math.abs(point.z)),
+    1,
+  );
+  const scale = 105 / extent;
+  const sampled = projected.filter((_, index) =>
+    index % Math.max(1, Math.ceil(projected.length / 2500)) === 0,
+  );
+  const routePoints = sampled.map((point) => {
+    const x = point.x * scale;
+    const z = point.z * scale;
+    return new THREE.Vector3(x, terrainHeight(x, z) + 0.42, z);
+  });
+  if (routePoints.length >= 2) {
+    const curve = new THREE.CatmullRomCurve3(routePoints);
+    importedRouteMesh = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, Math.max(80, routePoints.length * 2), 0.34, 5, false),
+      new THREE.MeshStandardMaterial({ color: 0xe7d66e, emissive: 0x574718, roughness: 0.75 }),
+    );
+    scene.add(importedRouteMesh);
+  }
+}
+
+gpxInput.addEventListener('change', async () => {
+  const file = gpxInput.files?.[0];
+  if (!file) return;
+  if (file.size > 15 * 1024 * 1024) {
+    gpxStatus.textContent = 'File terlalu besar. Batas ukuran 15 MB.';
+    gpxInput.value = '';
+    return;
+  }
+  try {
+    const route = parseGPX(await file.text());
+    importedRoute = route;
+    showGpxRoute(route);
+    gpxStatus.textContent = `Rute dimuat: ${route.name}`;
+    gpxStats.innerHTML = `
+      <div><b>${route.distanceKm.toFixed(2)} km</b><span>JARAK</span></div>
+      <div><b>${Math.round(route.ascentM)} m</b><span>NAIK</span></div>
+      <div><b>${Math.round(route.descentM)} m</b><span>TURUN</span></div>
+    `;
+    renderGpxProfile(route);
+  } catch (error) {
+    gpxStatus.textContent = error instanceof Error ? error.message : 'GPX gagal dibaca.';
+    gpxStats.innerHTML = '';
+    gpxProfile.innerHTML = '';
+  }
+});
 
 function start(){active=true;paused=false;startScreen.classList.add('hidden');pauseLayer.classList.add('hidden');hud.classList.remove('hidden');pauseButton.classList.remove('hidden');if(innerWidth<800)touchControls.classList.remove('hidden');}
 function pause(){if(!active)return;paused=true;pauseLayer.classList.remove('hidden');}
