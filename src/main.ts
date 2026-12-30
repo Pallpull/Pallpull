@@ -142,9 +142,8 @@ function showGpxRoute(route: GPXRoute): void {
     x: (point.lon - centerLon) * 111320 * cosLat,
     z: -(point.lat - centerLat) * 111320,
   }));
-  const extent = Math.max(
-    ...projected.map((point) => Math.abs(point.x)),
-    ...projected.map((point) => Math.abs(point.z)),
+  const extent = projected.reduce(
+    (maximum, point) => Math.max(maximum, Math.abs(point.x), Math.abs(point.z)),
     1,
   );
   const scale = 105 / extent;
