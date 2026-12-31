@@ -399,6 +399,7 @@ const activeOsmChunks = new Map<string, THREE.Group>();
 const osmRouteChunkKeys = new Set<string>();
 let osmChunkQueue: { x: number; z: number; key: string }[] = [];
 let osmChunkBusy = false;
+let osmChunkAbortController: AbortController | null = null;
 let lastOsmChunkPlayerX = Number.NaN;
 let lastOsmChunkPlayerZ = Number.NaN;
 let osmChunkGeneration = 0;
@@ -490,6 +491,8 @@ function renderMapillaryFeatureMarkers(features: RouteMapFeature[]): void {
 
 function clearOsmFeatures(): void {
   osmChunkGeneration += 1;
+  osmChunkAbortController?.abort();
+  osmChunkAbortController = null;
   osmChunkQueue = [];
   for (const group of activeOsmChunks.values()) disposeOsmGroup(group);
   activeOsmChunks.clear();
@@ -767,6 +770,8 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
 async function pumpOsmChunkQueue(generation: number): Promise<void> {
   if (osmChunkBusy) return;
   osmChunkBusy = true;
+  const controller = new AbortController();
+  osmChunkAbortController = controller;
   try {
     while (osmChunkQueue.length && generation === osmChunkGeneration) {
       const chunk = osmChunkQueue.shift()!;
@@ -778,7 +783,7 @@ async function pumpOsmChunkQueue(generation: number): Promise<void> {
         const south = Math.min(min.lat, max.lat), north = Math.max(min.lat, max.lat);
         const west = Math.min(min.lon, max.lon), east = Math.max(min.lon, max.lon);
         try {
-          osmData = await fetchOsmWays(south, west, north, east);
+          osmData = await fetchOsmWays(south, west, north, east, controller.signal);
           if (generation !== osmChunkGeneration) break;
           osmChunkCache.set(chunk.key, osmData);
         } catch {
@@ -795,6 +800,7 @@ async function pumpOsmChunkQueue(generation: number): Promise<void> {
       scene.add(group);
     }
   } finally {
+    if (osmChunkAbortController === controller) osmChunkAbortController = null;
     osmChunkBusy = false;
     if (osmChunkQueue.length) void pumpOsmChunkQueue(osmChunkGeneration);
   }
