@@ -164,14 +164,18 @@ async function loadOsmFeatures(route: GPXRoute): Promise<number> {
   osmRequest?.abort();
   const controller = new AbortController();
   osmRequest = controller;
-  const latitudes = route.points.map((point) => point.lat);
-  const longitudes = route.points.map((point) => point.lon);
-  const latSpan = Math.max(...latitudes) - Math.min(...latitudes);
-  const lonSpan = Math.max(...longitudes) - Math.min(...longitudes);
-  const south = Math.min(...latitudes) - Math.max(latSpan * 0.12, 0.001);
-  const north = Math.max(...latitudes) + Math.max(latSpan * 0.12, 0.001);
-  const west = Math.min(...longitudes) - Math.max(lonSpan * 0.12, 0.001);
-  const east = Math.max(...longitudes) + Math.max(lonSpan * 0.12, 0.001);
+  const bounds = route.points.reduce((result, point) => ({
+    south: Math.min(result.south, point.lat), north: Math.max(result.north, point.lat),
+    west: Math.min(result.west, point.lon), east: Math.max(result.east, point.lon),
+  }), { south: 90, north: -90, west: 180, east: -180 });
+  const latSpan = bounds.north - bounds.south;
+  const lonSpan = bounds.east - bounds.west;
+  const latPadding = Math.max(latSpan * 0.12, 0.001);
+  const lonPadding = Math.max(lonSpan * 0.12, 0.001);
+  const south = bounds.south - latPadding;
+  const north = bounds.north + latPadding;
+  const west = bounds.west - lonPadding;
+  const east = bounds.east + lonPadding;
   const ways = await fetchOsmWays(south, west, north, east, controller.signal);
   if (controller.signal.aborted) return 0;
   clearOsmFeatures();
