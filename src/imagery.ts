@@ -256,6 +256,18 @@ function collectMapFeatures(value: unknown, output: RouteMapFeature[], seen: Set
   }
 }
 
+async function runLimited<T>(items: T[], concurrency: number, task: (item: T) => Promise<void>): Promise<void> {
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      await task(items[index]);
+    }
+  });
+  await Promise.all(workers);
+}
+
 /** Queries public imagery and geospatial Mapillary features around a bounded GPX sample. */
 export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices: number[] = [0]): Promise<RouteImageryResult> {
   const baseUrl = await getApiBaseUrl();
@@ -270,66 +282,66 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
   const seenFeatures = new Set<string>();
   let queriedLocations = 0;
 
+  let queriedLocations = 0;
+  const requests: (() => Promise<void>)[] = [];
+
   for (const point of samples) {
-    const url = new URL('/api/kartaview/nearby', baseUrl);
-    url.searchParams.set('lat', String(point.lat));
-    url.searchParams.set('lng', String(point.lon));
-    url.searchParams.set('radius', '250');
-    try {
-      const response = await fetch(url, { headers: { Accept: 'application/json' } });
-      if (!response.ok) continue;
-      const result = await response.json() as ProviderResponse;
-      queriedLocations += 1;
-      collectPhotos(result.data, 'kartaview', photos, seen);
-    } catch {
-      // One unavailable location must not stop the remaining route lookups.
-    }
+    requests.push(async () => {
+      const url = new URL('/api/kartaview/nearby', baseUrl);
+      url.searchParams.set('lat', String(point.lat));
+      url.searchParams.set('lng', String(point.lon));
+      url.searchParams.set('radius', '250');
+      try {
+        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        if (!response.ok) return;
+        const result = await response.json() as ProviderResponse;
+        queriedLocations += 1;
+        collectPhotos(result.data, 'kartaview', photos, seen);
+      } catch {
+        // One unavailable location must not stop other route lookups.
+      }
+    });
   }
 
   for (const point of samples) {
-    const halfLat = 0.004;
-    const halfLon = 0.004 / Math.max(0.2, Math.cos(point.lat * Math.PI / 180));
-    const bbox = [
-      point.lon - halfLon,
-      point.lat - halfLat,
-      point.lon + halfLon,
-      point.lat + halfLat,
-    ].join(',');
-    const url = new URL('/api/mapillary/images', baseUrl);
-    url.searchParams.set('bbox', bbox);
-    try {
-      const response = await fetch(url, { headers: { Accept: 'application/json' } });
-      if (!response.ok) continue;
-      const result = await response.json() as ProviderResponse;
-      queriedLocations += 1;
-      collectPhotos(result.data, 'mapillary', photos, seen);
-    } catch {
-      // Keep KartaView results if Mapillary is unavailable.
-    }
+    requests.push(async () => {
+      const halfLat = 0.004;
+      const halfLon = 0.004 / Math.max(0.2, Math.cos(point.lat * Math.PI / 180));
+      const bbox = [point.lon - halfLon, point.lat - halfLat, point.lon + halfLon, point.lat + halfLat].join(',');
+      const url = new URL('/api/mapillary/images', baseUrl);
+      url.searchParams.set('bbox', bbox);
+      try {
+        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        if (!response.ok) return;
+        const result = await response.json() as ProviderResponse;
+        queriedLocations += 1;
+        collectPhotos(result.data, 'mapillary', photos, seen);
+      } catch {
+        // Preserve results from other providers and locations.
+      }
+    });
   }
 
   for (const point of samples) {
-    const halfLat = 0.004;
-    const halfLon = 0.004 / Math.max(0.2, Math.cos(point.lat * Math.PI / 180));
-    const bbox = [
-      point.lon - halfLon,
-      point.lat - halfLat,
-      point.lon + halfLon,
-      point.lat + halfLat,
-    ].join(',');
-    const url = new URL('/api/mapillary/features', baseUrl);
-    url.searchParams.set('bbox', bbox);
-    try {
-      const response = await fetch(url, { headers: { Accept: 'application/json' } });
-      if (!response.ok) continue;
-      const result = await response.json() as ProviderResponse;
-      queriedLocations += 1;
-      collectMapFeatures(result.data, features, seenFeatures);
-    } catch {
-      // Map features are supplemental; preserve imagery results if unavailable.
-    }
+    requests.push(async () => {
+      const halfLat = 0.004;
+      const halfLon = 0.004 / Math.max(0.2, Math.cos(point.lat * Math.PI / 180));
+      const bbox = [point.lon - halfLon, point.lat - halfLat, point.lon + halfLon, point.lat + halfLat].join(',');
+      const url = new URL('/api/mapillary/features', baseUrl);
+      url.searchParams.set('bbox', bbox);
+      try {
+        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        if (!response.ok) return;
+        const result = await response.json() as ProviderResponse;
+        queriedLocations += 1;
+        collectMapFeatures(result.data, features, seenFeatures);
+      } catch {
+        // Map features are supplemental; preserve imagery results if unavailable.
+      }
+    });
   }
 
+  await runLimited(requests, 4, (request) => request());
   return {
     configured: true,
     queriedLocations,
