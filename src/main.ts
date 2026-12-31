@@ -194,6 +194,10 @@ gpxInput.addEventListener('change', async () => {
     const projected = route.points.map((point) => ({ x: (point.lon - routeCenterLon) * 111320 * cosLat, z: -(point.lat - routeCenterLat) * 111320 }));
     const extent = projected.reduce((maximum, point) => Math.max(maximum, Math.abs(point.x), Math.abs(point.z)), 1);
     worldScale = 105 / extent;
+    const firstPoint = route.points[0];
+    const startX = (firstPoint.lon - routeCenterLon) * 111320 * cosLat * worldScale;
+    const startZ = -(firstPoint.lat - routeCenterLat) * 111320 * worldScale;
+    player.position.set(startX, terrainHeight(startX, startZ), startZ);
     activeDemGrid = null;
     showGpxRoute(route);
     gpxStatus.textContent = `Rute dimuat: ${route.name} · mengambil elevasi DEM…`;
