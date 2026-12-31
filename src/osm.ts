@@ -128,3 +128,28 @@ export async function fetchOsmWays(south: number, west: number, north: number, e
   }
   throw lastError;
 }
+
+export function getOsmCacheEntry(cache: Map<string, OsmData>, key: string): OsmData | undefined {
+  const value = cache.get(key);
+  if (value) {
+    cache.delete(key);
+    cache.set(key, value);
+  }
+  return value;
+}
+
+export function setOsmCacheEntry(
+  cache: Map<string, OsmData>,
+  key: string,
+  value: OsmData,
+  maximumEntries = 96,
+): void {
+  const limit = Number.isFinite(maximumEntries) ? Math.max(1, Math.floor(maximumEntries)) : 96;
+  cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > limit) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
+}
