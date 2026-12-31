@@ -292,6 +292,7 @@ const gpxImagery = document.querySelector<HTMLElement>('#gpx-imagery')!;
 let imagerySearchGeneration = 0;
 let importedRoute: GPXRoute | null = null;
 let routeLoadGeneration = 0;
+let routeDemAbortController: AbortController | null = null;
 let importedRouteMesh: THREE.Group | null = null;
 let routeWorldPoints: THREE.Vector3[] = [];
 let routeWorldCumulative: number[] = [];
@@ -1014,6 +1015,9 @@ gpxInput.addEventListener('change', async () => {
   const file = gpxInput.files?.[0];
   if (!file) return;
   const loadGeneration = ++routeLoadGeneration;
+  routeDemAbortController?.abort();
+  const demController = new AbortController();
+  routeDemAbortController = demController;
   const currentImagerySearch = ++imagerySearchGeneration;
   gpxImagery.replaceChildren();
   if (file.size > 15 * 1024 * 1024) {
@@ -1037,6 +1041,9 @@ gpxInput.addEventListener('change', async () => {
     const startZ = -(firstPoint.lat - routeCenterLat) * 111320 * worldScale;
     // Clear the previous route's elevation before positioning this route.
     activeDemGrid = null;
+    // Remove the previous route's DEM from the visible terrain immediately.
+    updateTerrainGeometry();
+    refreshGroundObjects();
     player.position.set(startX, terrainHeight(startX, startZ), startZ);
     clearOsmFeatures();
     clearMapillaryFeatureMarkers();
@@ -1045,8 +1052,9 @@ gpxInput.addEventListener('change', async () => {
     prepareRouteProgress(route);
     gpxStatus.textContent = `Rute dimuat: ${route.name} · mengambil elevasi DEM…`;
     try {
-      const demGrid = await fetchDemGrid(routeCenterLat, routeCenterLon, worldScale, extent * 1.1);
+      const demGrid = await fetchDemGrid(routeCenterLat, routeCenterLon, worldScale, extent * 1.1, demController.signal);
       if (loadGeneration !== routeLoadGeneration) return;
+      if (routeDemAbortController === demController) routeDemAbortController = null;
       activeDemGrid = demGrid;
       updateTerrainGeometry();
       refreshGroundObjects();
@@ -1061,6 +1069,7 @@ gpxInput.addEventListener('change', async () => {
       }
     } catch (demError) {
       if (loadGeneration !== routeLoadGeneration) return;
+      if (routeDemAbortController === demController) routeDemAbortController = null;
       activeDemGrid = null;
       player.position.y = terrainHeight(player.position.x, player.position.z);
       updateTerrainGeometry();
