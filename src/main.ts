@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { parseGPX, type GPXRoute } from './gpx';
 import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
 import { fetchOsmWays } from './osm';
+import { conformGeometryToTerrain } from './terrain-geometry';
 import { fetchRouteImagery, type RouteImageryPhoto, type RouteMapFeature } from './imagery';
 import './style.css';
 
@@ -741,13 +742,13 @@ function renderOsmChunk(
       shape.closePath();
       const geometry = new THREE.ShapeGeometry(shape);
       geometry.rotateX(-Math.PI / 2);
-      const averageY = points.reduce((sum, point) => sum + terrainHeight(point.x, point.z), 0) / points.length;
+      conformGeometryToTerrain(geometry, terrainHeight, isBuilding ? 0.16 : 0.04);
       const material = new THREE.MeshStandardMaterial({
         color: isWater ? 0x4b9fb7 : isBuilding ? 0x8b8272 : tags.natural === 'wood' || tags.landuse === 'forest' ? 0x35583e : 0x617b4c,
         roughness: 1, transparent: true, opacity: isBuilding ? 0.9 : 0.62, side: THREE.DoubleSide,
       });
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.y = averageY + (isBuilding ? 0.16 : 0.04);
+      mesh.position.y = 0;
       group.add(mesh);
     } else if (points.length >= 2 && (tags.barrier === 'hedge' || tags.barrier === 'ditch')) {
       const hedge = tags.barrier === 'hedge';
@@ -881,14 +882,14 @@ function renderOsmChunk(
       }
       const geometry = new THREE.ShapeGeometry(shape);
       geometry.rotateX(-Math.PI / 2);
-      const averageY = outerPoints.reduce((sum, point) => sum + terrainHeight(point.x, point.z), 0) / outerPoints.length;
+      conformGeometryToTerrain(geometry, terrainHeight, isBuildingArea ? 0.16 : 0.04);
       const material = new THREE.MeshStandardMaterial({
         color: isWaterArea ? 0x4b9fb7 : isBuildingArea ? 0x8b8272 : 0x426344,
         roughness: isWaterArea ? 0.3 : 1, transparent: true,
         opacity: isBuildingArea ? 0.9 : isWaterArea ? 0.82 : 0.62, side: THREE.DoubleSide,
       });
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.y = averageY + (isBuildingArea ? 0.16 : 0.04);
+      mesh.position.y = 0;
       group.add(mesh);
     }
   }
