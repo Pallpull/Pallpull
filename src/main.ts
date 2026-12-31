@@ -200,6 +200,7 @@ const cameraDesired=new THREE.Vector3();
 let cameraYaw = 0;
 let cameraPitch = 0.385;
 let cameraDistance = 10.25;
+let cameraManualUntil = 0;
 let cameraPointer: number | null = null;
 let cameraLastX = 0;
 let cameraLastY = 0;
@@ -221,6 +222,7 @@ addEventListener('pointermove', (event) => {
   cameraLastY = event.clientY;
   cameraYaw -= dx * 0.008;
   cameraPitch = THREE.MathUtils.clamp(cameraPitch + dy * 0.006, 0.12, 1.15);
+  cameraManualUntil = Date.now() + 1600;
 });
 function releaseCameraPointer(event: PointerEvent): void {
   if (cameraPointer === event.pointerId) cameraPointer = null;
@@ -526,8 +528,8 @@ stick.addEventListener('pointerdown',e=>{pointer=e.pointerId;stick.setPointerCap
 stick.addEventListener('pointermove',e=>{if(pointer===e.pointerId)updateStick(e);});
 function resetStick(){pointer=null;moveX=moveY=0;knob.style.transform='translate(0,0)';}
 stick.addEventListener('pointerup',resetStick);stick.addEventListener('pointercancel',resetStick);
-const runButton=document.querySelector<HTMLButtonElement>('#run-button')!;
-runButton.addEventListener('pointerdown',()=>running=true);runButton.addEventListener('pointerup',()=>running=false);runButton.addEventListener('pointercancel',()=>running=false);
+// Sprint is integrated into the joystick: push it fully forward, like PUBG.
+
 
 function animate(){
   requestAnimationFrame(animate);
@@ -539,7 +541,9 @@ function animate(){
     const len=Math.hypot(x,z);if(len>1){x/=len;z/=len;}
     const gear = gearStats();
     stamina = Math.min(stamina, gear.maxStamina);
-    const sprintRequested = running || keys.has('shift');
+    const joystickMagnitude = Math.hypot(moveX, moveY);
+    const joystickSprint = pointer !== null && joystickMagnitude > 0.88 && moveY < -0.25;
+    const sprintRequested = joystickSprint || keys.has('shift');
     const canSprint = sprintRequested && stamina > 1;
     const sprint = canSprint;
     const speed = (sprint ? 8.2 : 4.4) * gear.speed * (stamina < 12 ? .78 : 1);
@@ -551,7 +555,20 @@ function animate(){
     staminaValue.textContent = `${Math.round(stamina)} / ${gear.maxStamina}`;
     updateEnvironment(dt);
 
-    if(len>.05){player.position.x+=x*speed*dt;player.position.z+=z*speed*dt;player.rotation.y=Math.atan2(x,z);walkTime+=dt*(sprint?13:8);legL.rotation.x=Math.sin(walkTime)*.65;legR.rotation.x=-Math.sin(walkTime)*.65;}
+    if(len>.05){
+      player.position.x+=x*speed*dt;
+      player.position.z+=z*speed*dt;
+      player.rotation.y=Math.atan2(x,z);
+      walkTime+=dt*(sprint?13:8);
+      legL.rotation.x=Math.sin(walkTime)*.65;
+      legR.rotation.x=-Math.sin(walkTime)*.65;
+      // Re-center behind the travel direction automatically after a short manual-look window.
+      if (Date.now() > cameraManualUntil) {
+        const targetYaw = player.rotation.y + Math.PI;
+        const yawDelta = Math.atan2(Math.sin(targetYaw-cameraYaw), Math.cos(targetYaw-cameraYaw));
+        cameraYaw += yawDelta * (1 - Math.exp(-3.8*dt));
+      }
+    }
     player.position.x=THREE.MathUtils.clamp(player.position.x,-105,105);player.position.z=THREE.MathUtils.clamp(player.position.z,-105,105);
     updateOsmChunks();
     player.position.y=terrainHeight(player.position.x,player.position.z);
