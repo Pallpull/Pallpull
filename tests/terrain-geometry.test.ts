@@ -5,11 +5,16 @@ import { conformGeometryToTerrain } from '../src/terrain-geometry.ts';
 
 function projectedArea(geometry: THREE.BufferGeometry): number {
   const position = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  const count = index ? index.count : position.count;
   let area = 0;
-  for (let i = 0; i < position.count; i += 3) {
-    const ax = position.getX(i), az = position.getZ(i);
-    const bx = position.getX(i + 1), bz = position.getZ(i + 1);
-    const cx = position.getX(i + 2), cz = position.getZ(i + 2);
+  for (let i = 0; i < count; i += 3) {
+    const ia = index ? index.getX(i) : i;
+    const ib = index ? index.getX(i + 1) : i + 1;
+    const ic = index ? index.getX(i + 2) : i + 2;
+    const ax = position.getX(ia), az = position.getZ(ia);
+    const bx = position.getX(ib), bz = position.getZ(ib);
+    const cx = position.getX(ic), cz = position.getZ(ic);
     area += Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) * 0.5;
   }
   return area;
