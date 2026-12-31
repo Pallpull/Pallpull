@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { parseGPX, type GPXRoute } from './gpx';
 import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
+import { fetchOsmWays } from './osm';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -36,6 +37,8 @@ const groundAnchors: { object: THREE.Object3D; x: number; z: number; offset: num
 let worldScale = 1;
 let routeCenterLat = 0;
 let routeCenterLon = 0;
+let osmGroup: THREE.Group | null = null;
+let osmRequest: AbortController | null = null;
 
 function terrainHeight(x:number,z:number):number {
   if (activeDemGrid) return sampleDemHeight(activeDemGrid, x, z);
@@ -144,6 +147,81 @@ function renderGpxProfile(route: GPXRoute): void {
   gpxProfile.innerHTML = `<svg viewBox="0 0 300 60" role="img" aria-label="Profil elevasi GPX"><polyline points="${points}" fill="none" stroke="#c0df8c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><small>${Math.round(min)} m — ${Math.round(route.maxElevationM)} m</small>`;
 }
 
+function clearOsmFeatures(): void {
+  if (!osmGroup) return;
+  scene.remove(osmGroup);
+  osmGroup.traverse((object) => {
+    if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => material.dispose());
+    }
+  });
+  osmGroup = null;
+}
+
+async function loadOsmFeatures(route: GPXRoute): Promise<number> {
+  osmRequest?.abort();
+  const controller = new AbortController();
+  osmRequest = controller;
+  const latitudes = route.points.map((point) => point.lat);
+  const longitudes = route.points.map((point) => point.lon);
+  const latSpan = Math.max(...latitudes) - Math.min(...latitudes);
+  const lonSpan = Math.max(...longitudes) - Math.min(...longitudes);
+  const south = Math.min(...latitudes) - Math.max(latSpan * 0.12, 0.001);
+  const north = Math.max(...latitudes) + Math.max(latSpan * 0.12, 0.001);
+  const west = Math.min(...longitudes) - Math.max(lonSpan * 0.12, 0.001);
+  const east = Math.max(...longitudes) + Math.max(lonSpan * 0.12, 0.001);
+  const ways = await fetchOsmWays(south, west, north, east, controller.signal);
+  if (controller.signal.aborted) return 0;
+  clearOsmFeatures();
+  const group = new THREE.Group();
+  const toWorld = (point: { lat: number; lon: number }) => ({
+    x: (point.lon - routeCenterLon) * 111320 * Math.cos(routeCenterLat * Math.PI / 180) * worldScale,
+    z: -(point.lat - routeCenterLat) * 111320 * worldScale,
+  });
+  for (const way of ways) {
+    const tags = way.tags;
+    const isClosed = way.geometry.length > 3 &&
+      way.geometry[0].lat === way.geometry[way.geometry.length - 1].lat &&
+      way.geometry[0].lon === way.geometry[way.geometry.length - 1].lon;
+    const points = way.geometry.map(toWorld);
+    const isWater = Boolean(tags.waterway) || tags.natural === 'water';
+    const isPath = Boolean(tags.highway);
+    const isGreen = tags.natural === 'wood' || tags.natural === 'scrub' ||
+      tags.natural === 'heath' || tags.landuse === 'forest' ||
+      tags.landuse === 'grass' || tags.landuse === 'meadow' || tags.landuse === 'orchard';
+    const isBuilding = Boolean(tags.building);
+    if (isClosed && (isGreen || isBuilding)) {
+      const shape = new THREE.Shape();
+      shape.moveTo(points[0].x, -points[0].z);
+      for (let i = 1; i < points.length; i += 1) shape.lineTo(points[i].x, -points[i].z);
+      shape.closePath();
+      const geometry = new THREE.ShapeGeometry(shape);
+      geometry.rotateX(-Math.PI / 2);
+      const averageY = points.reduce((sum, point) => sum + terrainHeight(point.x, point.z), 0) / points.length;
+      const material = new THREE.MeshStandardMaterial({
+        color: isBuilding ? 0x8b8272 : tags.natural === 'wood' || tags.landuse === 'forest' ? 0x35583e : 0x617b4c,
+        roughness: 1, transparent: true, opacity: isBuilding ? 0.9 : 0.62, side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.y = averageY + (isBuilding ? 0.16 : 0.04);
+      group.add(mesh);
+    } else if (points.length >= 2 && (isWater || isPath)) {
+      const vertices: THREE.Vector3[] = [];
+      for (const point of points) vertices.push(new THREE.Vector3(point.x, terrainHeight(point.x, point.z) + (isWater ? 0.24 : 0.19), point.z));
+      const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
+      const color = isWater ? 0x4b9fb7 : tags.highway === 'path' || tags.highway === 'track' ? 0xb59b70 : 0x77766d;
+      const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: isWater ? 0.92 : 0.8 });
+      group.add(new THREE.Line(geometry, material));
+    }
+  }
+  if (controller.signal.aborted) return 0;
+  osmGroup = group;
+  scene.add(group);
+  return ways.length;
+}
+
 function showGpxRoute(route: GPXRoute): void {
   if (importedRouteMesh) {
     scene.remove(importedRouteMesh);
@@ -199,6 +277,7 @@ gpxInput.addEventListener('change', async () => {
     const startZ = -(firstPoint.lat - routeCenterLat) * 111320 * worldScale;
     player.position.set(startX, terrainHeight(startX, startZ), startZ);
     activeDemGrid = null;
+    clearOsmFeatures();
     showGpxRoute(route);
     gpxStatus.textContent = `Rute dimuat: ${route.name} · mengambil elevasi DEM…`;
     try {
@@ -213,9 +292,22 @@ gpxInput.addEventListener('change', async () => {
       refreshGroundObjects();
       showGpxRoute(route);
       gpxStatus.textContent = `Rute dimuat: ${route.name} · elevasi DEM aktif`;
+      player.position.y = terrainHeight(player.position.x, player.position.z);
+      try {
+        const count = await loadOsmFeatures(route);
+        gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM aktif · ${count} fitur OSM`;
+      } catch (osmError) {
+        gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM aktif · OSM tidak tersedia`;
+      }
     } catch (demError) {
       activeDemGrid = null;
       gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM tidak tersedia, memakai terrain cadangan`;
+      try {
+        const count = await loadOsmFeatures(route);
+        gpxStatus.textContent = `Rute dimuat: ${route.name} · terrain cadangan · ${count} fitur OSM`;
+      } catch (osmError) {
+        gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM dan OSM tidak tersedia`;
+      }
     }
     gpxStats.innerHTML = `
       <div><b>${route.distanceKm.toFixed(2)} km</b><span>JARAK</span></div>
