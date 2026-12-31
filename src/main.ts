@@ -318,6 +318,8 @@ const OSM_CHUNK_SIZE = 48;
 const OSM_KEEP_RADIUS = 1;
 const osmChunkCache = new Map<string, import('./osm').OsmData>();
 const activeOsmChunks = new Map<string, THREE.Group>();
+// Prefetch bounded map chunks along the imported GPX corridor; render only nearby chunks.
+const osmRouteChunkKeys = new Set<string>();
 let osmChunkQueue: { x: number; z: number; key: string }[] = [];
 let osmChunkBusy = false;
 let lastOsmChunkPlayerX = Number.NaN;
@@ -341,8 +343,50 @@ function clearOsmFeatures(): void {
   for (const group of activeOsmChunks.values()) disposeOsmGroup(group);
   activeOsmChunks.clear();
   osmChunkCache.clear();
+  osmRouteChunkKeys.clear();
   lastOsmChunkPlayerX = Number.NaN;
   lastOsmChunkPlayerZ = Number.NaN;
+}
+
+function prepareOsmRoutePrefetch(route: GPXRoute): void {
+  osmRouteChunkKeys.clear();
+  const radius = 1;
+  const addAt = (x: number, z: number) => {
+    const cx = Math.floor(x / OSM_CHUNK_SIZE);
+    const cz = Math.floor(z / OSM_CHUNK_SIZE);
+    for (let dz = -radius; dz <= radius; dz += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        osmRouteChunkKeys.add(`${cx + dx}:${cz + dz}`);
+      }
+    }
+  };
+  const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
+  const worldPoints = route.points.map((point) => ({
+    x: (point.lon - routeCenterLon) * 111320 * cosLat * worldScale,
+    z: -(point.lat - routeCenterLat) * 111320 * worldScale,
+  }));
+  const step = OSM_CHUNK_SIZE * 0.45;
+  for (let i = 0; i < worldPoints.length; i += 1) {
+    addAt(worldPoints[i].x, worldPoints[i].z);
+    if (i === 0) continue;
+    const a = worldPoints[i - 1], b = worldPoints[i];
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    const samples = Math.max(1, Math.ceil(length / step));
+    for (let j = 1; j < samples; j += 1) {
+      const t = j / samples;
+      addAt(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t);
+    }
+  }
+  // Bound public Overpass usage on unusually large or dense GPX files.
+  if (osmRouteChunkKeys.size > 48) {
+    const ordered = [...osmRouteChunkKeys].sort((a, b) => {
+      const [ax, az] = a.split(':').map(Number);
+      const [bx, bz] = b.split(':').map(Number);
+      return Math.hypot(ax, az) - Math.hypot(bx, bz);
+    });
+    osmRouteChunkKeys.clear();
+    ordered.slice(0, 48).forEach((key) => osmRouteChunkKeys.add(key));
+  }
 }
 
 function worldToGeo(x: number, z: number): { lat: number; lon: number } {
@@ -466,6 +510,10 @@ async function pumpOsmChunkQueue(generation: number): Promise<void> {
         }
       }
       if (generation !== osmChunkGeneration) break;
+      const playerChunkX = Math.floor(player.position.x / OSM_CHUNK_SIZE);
+      const playerChunkZ = Math.floor(player.position.z / OSM_CHUNK_SIZE);
+      if (Math.abs(chunk.x - playerChunkX) > OSM_KEEP_RADIUS ||
+          Math.abs(chunk.z - playerChunkZ) > OSM_KEEP_RADIUS) continue;
       const group = renderOsmChunk(osmData);
       activeOsmChunks.set(chunk.key, group);
       scene.add(group);
@@ -492,7 +540,7 @@ function updateOsmChunks(force = false): void {
     }
   }
   const wantedKeys = new Set(wanted.map((chunk) => chunk.key));
-  osmChunkQueue = osmChunkQueue.filter((chunk) => wantedKeys.has(chunk.key));
+  osmChunkQueue = osmChunkQueue.filter((chunk) => wantedKeys.has(chunk.key) || osmRouteChunkKeys.has(chunk.key));
   for (const [key, group] of activeOsmChunks) {
     if (!wantedKeys.has(key)) {
       disposeOsmGroup(group);
@@ -501,8 +549,15 @@ function updateOsmChunks(force = false): void {
   }
   const queued = new Set(osmChunkQueue.map((chunk) => chunk.key));
   const missing = wanted.filter((chunk) => !activeOsmChunks.has(chunk.key) && !queued.has(chunk.key));
-  missing.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
-  osmChunkQueue.push(...missing);
+  const routeMissing = [...osmRouteChunkKeys]
+    .filter((key) => !osmChunkCache.has(key) && !activeOsmChunks.has(key) && !queued.has(key))
+    .map((key) => {
+      const [x, z] = key.split(':').map(Number);
+      return { x, z, key };
+    });
+  const pending = [...missing, ...routeMissing];
+  pending.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
+  osmChunkQueue.push(...pending);
   void pumpOsmChunkQueue(osmChunkGeneration);
 }
 
@@ -696,6 +751,7 @@ gpxInput.addEventListener('change', async () => {
     player.position.set(startX, terrainHeight(startX, startZ), startZ);
     activeDemGrid = null;
     clearOsmFeatures();
+    prepareOsmRoutePrefetch(route);
     showGpxRoute(route);
     prepareRouteProgress(route);
     gpxStatus.textContent = `Rute dimuat: ${route.name} · mengambil elevasi DEM…`;
