@@ -551,6 +551,23 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
   const hedgeMaterial = new THREE.MeshStandardMaterial({ color: 0x385b3b, roughness: 1, flatShading: true });
   const ditchMaterial = new THREE.MeshStandardMaterial({ color: 0x514d40, roughness: 1, flatShading: true });
   const concreteMaterial = new THREE.MeshStandardMaterial({ color: 0x96958d, roughness: 0.95, flatShading: true });
+  const timberMaterial = new THREE.MeshStandardMaterial({ color: 0x62513e, roughness: 0.9, flatShading: true });
+  const metalMaterial = new THREE.MeshStandardMaterial({ color: 0x656b68, roughness: 0.82, metalness: 0.18 });
+  const gateBeamMaterial = new THREE.MeshStandardMaterial({ color: 0xd0bd91, roughness: 0.8, flatShading: true });
+  const markerBoardMaterial = new THREE.MeshStandardMaterial({ color: 0x9b8158, roughness: 0.85, flatShading: true });
+  const markerPaintMaterial = new THREE.MeshStandardMaterial({ color: 0xc4d18a, roughness: 0.85, flatShading: true });
+  const addNodeBox = (x: number, y: number, z: number, width: number, height: number, depth: number, material: THREE.Material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+  const addNodeCylinder = (x: number, y: number, z: number, radius: number, height: number, material: THREE.Material) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.88, radius, height, 7), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
   const addTerrainAlignedSegments = (
     a: { x: number; z: number }, b: { x: number; z: number },
     height: number, depth: number, material: THREE.Material, surfaceOffset: number,
@@ -653,24 +670,49 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
     const barrier = tags.barrier ?? '';
     const info = tags.information ?? '';
     const isGuide = info === 'guidepost' || info === 'post' || tags.tourism === 'information';
-    if (barrier === 'bollard' || barrier === 'block' || barrier === 'stile' || barrier === 'kissing_gate' || barrier === 'turnstile' || barrier === 'jersey_barrier') {
-      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, barrier === 'block' || barrier === 'jersey_barrier' ? 0.65 : barrier === 'stile' ? 0.75 : 0.9, 7), new THREE.MeshStandardMaterial({ color: barrier === 'block' || barrier === 'jersey_barrier' ? 0x77736b : 0x5d625e, roughness: 0.85 }));
-      bollard.position.set(point.x, y + (barrier === 'block' || barrier === 'jersey_barrier' ? 0.33 : barrier === 'stile' ? 0.38 : 0.45), point.z);
-      group.add(bollard);
+    if (barrier === 'bollard') {
+      addNodeCylinder(point.x, y + 0.48, point.z, 0.16, 0.96, metalMaterial);
+    } else if (barrier === 'block') {
+      addNodeBox(point.x, y + 0.32, point.z, 0.75, 0.64, 0.65, concreteMaterial);
+    } else if (barrier === 'jersey_barrier') {
+      addNodeBox(point.x, y + 0.42, point.z, 1.8, 0.84, 0.62, concreteMaterial);
+    } else if (barrier === 'stile') {
+      // A simple step-over stile: paired side rails and visible climbing rungs.
+      for (const side of [-0.38, 0.38]) {
+        addNodeBox(point.x + side, y + 0.48, point.z, 0.10, 0.96, 0.10, timberMaterial);
+      }
+      for (let step = 0; step < 3; step += 1) {
+        addNodeBox(point.x, y + 0.24 + step * 0.28, point.z, 0.92, 0.10, 0.14, timberMaterial);
+      }
+    } else if (barrier === 'kissing_gate') {
+      // Three rails form a compact swing-through enclosure; exact hinge direction is not mapped.
+      addNodeBox(point.x - 0.55, y + 0.58, point.z, 0.10, 1.16, 0.10, metalMaterial);
+      addNodeBox(point.x + 0.55, y + 0.58, point.z, 0.10, 1.16, 0.10, metalMaterial);
+      addNodeBox(point.x, y + 0.58, point.z - 0.48, 1.0, 1.16, 0.08, metalMaterial);
+      addNodeBox(point.x, y + 0.58, point.z + 0.48, 1.0, 1.16, 0.08, metalMaterial);
+    } else if (barrier === 'turnstile') {
+      addNodeCylinder(point.x, y + 0.62, point.z, 0.10, 1.24, metalMaterial);
+      const armA = addNodeBox(point.x, y + 0.92, point.z, 1.05, 0.08, 0.08, metalMaterial);
+      const armB = addNodeBox(point.x, y + 0.42, point.z, 0.08, 0.08, 1.05, metalMaterial);
+      armB.rotation.y = Math.PI / 2;
     } else if (barrier === 'bar' || barrier === 'gate' || barrier === 'lift_gate' || barrier === 'swing_gate' || barrier === 'entrance') {
-      const postMaterial = new THREE.MeshStandardMaterial({ color: 0x514b40, roughness: 0.8 });
-      const beamMaterial = new THREE.MeshStandardMaterial({ color: barrier === 'lift_gate' || barrier === 'bar' ? 0xd6c5a0 : 0x6f604a, roughness: 0.75 });
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.35, 0.16), postMaterial);
-      post.position.set(point.x, y + 0.68, point.z);
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.13, 0.13), beamMaterial);
-      beam.position.set(point.x, y + 1.12, point.z);
-      group.add(post, beam);
+      const isEntrance = barrier === 'entrance';
+      const postHeight = isEntrance ? 1.0 : 1.35;
+      addNodeBox(point.x - 1.25, y + postHeight / 2, point.z, 0.16, postHeight, 0.16, timberMaterial);
+      addNodeBox(point.x + 1.25, y + postHeight / 2, point.z, 0.16, postHeight, 0.16, timberMaterial);
+      if (!isEntrance) {
+        const beam = addNodeBox(point.x, y + 1.12, point.z, 2.5, 0.13, 0.13,
+          barrier === 'lift_gate' || barrier === 'bar' ? gateBeamMaterial : timberMaterial);
+        if (barrier === 'lift_gate' || barrier === 'bar') {
+          for (let stripe = -1; stripe <= 1; stripe += 2) {
+            addNodeBox(point.x + stripe * 0.48, y + 1.12, point.z - 0.075, 0.24, 0.14, 0.025, markerPaintMaterial);
+          }
+        }
+      }
     } else if (isGuide || info === 'board' || info === 'map' || info === 'route_marker' || info === 'trail_blaze') {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.75, 6), new THREE.MeshStandardMaterial({ color: 0x62503a, roughness: 0.9 }));
-      pole.position.set(point.x, y + 0.88, point.z);
-      const board = new THREE.Mesh(new THREE.BoxGeometry(info === 'board' || info === 'map' ? 1.05 : 0.8, 0.52, 0.09), new THREE.MeshStandardMaterial({ color: info === 'route_marker' || info === 'trail_blaze' ? 0xc4d18a : 0x9b8158, roughness: 0.85 }));
-      board.position.set(point.x, y + 1.55, point.z);
-      group.add(pole, board);
+      addNodeCylinder(point.x, y + 0.88, point.z, 0.055, 1.75, timberMaterial);
+      addNodeBox(point.x, y + 1.55, point.z, info === 'board' || info === 'map' ? 1.05 : 0.8, 0.52, 0.09,
+        info === 'route_marker' || info === 'trail_blaze' ? markerPaintMaterial : markerBoardMaterial);
     } else if (tags.amenity === 'bench') {
       const seat = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.12, 0.42), new THREE.MeshStandardMaterial({ color: 0x806747, roughness: 0.9 }));
       seat.position.set(point.x, y + 0.48, point.z);
