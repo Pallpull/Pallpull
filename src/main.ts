@@ -636,7 +636,24 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       }
     } else if (points.length >= 2 && isBarrierLine) {
       const isConcreteBarrier = tags.barrier === 'jersey_barrier';
-      const vertices = points.map((point) => new THREE.Vector3(point.x, terrainHeight(point.x, point.z) + (isConcreteBarrier ? 0.42 : 0.62), point.z));
+      const isRopeBarrier = tags.barrier === 'rope';
+      const vertices: THREE.Vector3[] = [];
+      if (isRopeBarrier) {
+        for (let i = 0; i < points.length - 1; i += 1) {
+          const a = points[i], b = points[i + 1];
+          for (let step = 0; step <= 6; step += 1) {
+            const t = step / 6;
+            const x = a.x + (b.x - a.x) * t;
+            const z = a.z + (b.z - a.z) * t;
+            const sag = Math.sin(t * Math.PI) * 0.16;
+            vertices.push(new THREE.Vector3(x, terrainHeight(x, z) + 0.62 - sag, z));
+          }
+        }
+      } else {
+        vertices.push(...points.map((point) => new THREE.Vector3(
+          point.x, terrainHeight(point.x, point.z) + (isConcreteBarrier ? 0.42 : 0.62), point.z,
+        )));
+      }
       const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
       group.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: isConcreteBarrier ? 0xaaa69a : 0x786b59, transparent: true, opacity: 0.95 })));
       if (isConcreteBarrier) {
