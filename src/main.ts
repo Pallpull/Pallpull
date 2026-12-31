@@ -517,6 +517,7 @@ function updateRouteProgress(): void {
     routeProgressLabel.textContent = 'BEBAS';
     return;
   }
+  const route = importedRoute;
   const lastSegment = routeWorldPoints.length - 2;
   const start = Math.max(0, routeProgressIndex - 2);
   const end = Math.min(lastSegment, routeProgressIndex + 45);
