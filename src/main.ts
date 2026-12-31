@@ -604,7 +604,7 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       tags.natural === 'heath' || tags.landuse === 'forest' ||
       tags.landuse === 'grass' || tags.landuse === 'meadow' || tags.landuse === 'orchard';
     const isBuilding = Boolean(tags.building);
-    const isBarrierLine = ['fence', 'wall', 'handrail', 'guard_rail', 'retaining_wall', 'chain', 'cable_barrier', 'barrier_board', 'hedge', 'ditch', 'jersey_barrier'].includes(tags.barrier ?? '');
+    const isBarrierLine = ['fence', 'wall', 'handrail', 'guard_rail', 'retaining_wall', 'chain', 'cable_barrier', 'barrier_board', 'hedge', 'ditch', 'jersey_barrier', 'log', 'rope'].includes(tags.barrier ?? '');
     if (isClosed && (isGreen || isBuilding)) {
       const shape = new THREE.Shape();
       shape.moveTo(points[0].x, -points[0].z);
@@ -629,6 +629,10 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
           hedge ? hedgeMaterial : ditchMaterial,
           hedge ? 0.58 : -0.045,
         );
+      }
+    } else if (points.length >= 2 && tags.barrier === 'log') {
+      for (let i = 0; i < points.length - 1; i += 1) {
+        addTerrainAlignedSegments(points[i], points[i + 1], 0.24, 0.24, timberMaterial, 0.12);
       }
     } else if (points.length >= 2 && isBarrierLine) {
       const isConcreteBarrier = tags.barrier === 'jersey_barrier';
@@ -695,13 +699,15 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       const armA = addNodeBox(point.x, y + 0.92, point.z, 1.05, 0.08, 0.08, metalMaterial);
       const armB = addNodeBox(point.x, y + 0.42, point.z, 0.08, 0.08, 1.05, metalMaterial);
       armB.rotation.y = Math.PI / 2;
-    } else if (barrier === 'bar' || barrier === 'gate' || barrier === 'lift_gate' || barrier === 'swing_gate' || barrier === 'entrance') {
+    } else if (barrier === 'bar' || barrier === 'gate' || barrier === 'lift_gate' || barrier === 'swing_gate' || barrier === 'entrance' || barrier === 'cycle_barrier' || barrier === 'motorcycle_barrier') {
       const isEntrance = barrier === 'entrance';
-      const postHeight = isEntrance ? 1.0 : 1.35;
+      const isCycleBarrier = barrier === 'cycle_barrier' || barrier === 'motorcycle_barrier';
+      const postHeight = isEntrance ? 1.0 : isCycleBarrier ? 0.95 : 1.35;
       addNodeBox(point.x - 1.25, y + postHeight / 2, point.z, 0.16, postHeight, 0.16, timberMaterial);
       addNodeBox(point.x + 1.25, y + postHeight / 2, point.z, 0.16, postHeight, 0.16, timberMaterial);
       if (!isEntrance) {
-        const beam = addNodeBox(point.x, y + 1.12, point.z, 2.5, 0.13, 0.13,
+        const beamHeight = isCycleBarrier ? 0.62 : 1.12;
+        const beam = addNodeBox(point.x, y + beamHeight, point.z, isCycleBarrier ? 1.8 : 2.5, 0.13, 0.13,
           barrier === 'lift_gate' || barrier === 'bar' ? gateBeamMaterial : timberMaterial);
         if (barrier === 'lift_gate' || barrier === 'bar') {
           for (let stripe = -1; stripe <= 1; stripe += 2) {
