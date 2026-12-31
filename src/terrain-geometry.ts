@@ -30,7 +30,8 @@ export function conformGeometryToTerrain(
   const triangleCount = indices ? indices.count / 3 : source.count / 3;
   const positions: number[] = [];
   const triangleBudget = Math.max(triangleCount, Math.floor(maxOutputTriangles));
-  let pendingTriangles = triangleCount;
+  const depthAllowedByBudget = Math.floor(Math.log(triangleBudget / triangleCount) / Math.log(4));
+  const effectiveMaxDepth = Math.min(maxDepth, Math.max(0, depthAllowedByBudget));
   const readPoint = (index: number): HorizontalPoint => ({
     x: source.getX(index),
     z: source.getZ(index),
@@ -38,8 +39,7 @@ export function conformGeometryToTerrain(
 
   const appendTriangle = (a: HorizontalPoint, b: HorizontalPoint, c: HorizontalPoint, depth: number): void => {
     const longest = Math.max(distance(a, b), distance(b, c), distance(c, a));
-    if (longest > maxEdgeLength && depth < maxDepth && pendingTriangles + 3 <= triangleBudget) {
-      pendingTriangles += 3;
+    if (longest > maxEdgeLength && depth < effectiveMaxDepth) {
       const ab = midpoint(a, b);
       const bc = midpoint(b, c);
       const ca = midpoint(c, a);
@@ -49,7 +49,6 @@ export function conformGeometryToTerrain(
       appendTriangle(ab, bc, ca, depth + 1);
       return;
     }
-    pendingTriangles -= 1;
     for (const point of [a, b, c]) {
       positions.push(point.x, heightAt(point.x, point.z) + verticalOffset, point.z);
     }
