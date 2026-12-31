@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectMapFeatures, normalizePhoto } from '../src/imagery.ts';
+import { collectMapFeatures, normalizePhoto, type RouteMapFeature } from '../src/imagery.ts';
 
 test('normalizes KartaView photo metadata and rejects non-HTTPS thumbnails', () => {
   const photo = normalizePhoto({
@@ -27,7 +27,7 @@ test('rejects imagery records with invalid IDs or out-of-range coordinates', () 
 });
 
 test('collects valid Mapillary features recursively and deduplicates by ID', () => {
-  const features: ReturnType<typeof collectMapFeatures> = [];
+  const features: RouteMapFeature[] = [];
   const seen = new Set<string>();
   collectMapFeatures({
     data: [
