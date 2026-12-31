@@ -631,6 +631,17 @@ function worldToGeo(x: number, z: number): { lat: number; lon: number } {
   };
 }
 
+function geoPointInRing(point: { lat: number; lon: number }, ring: { lat: number; lon: number }[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const a = ring[i], b = ring[j];
+    const crosses = (a.lat > point.lat) !== (b.lat > point.lat)
+      && point.lon < ((b.lon - a.lon) * (point.lat - a.lat)) / (b.lat - a.lat) + a.lon;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
 function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
   const group = new THREE.Group();
   const hedgeMaterial = new THREE.MeshStandardMaterial({ color: 0x385b3b, roughness: 1, flatShading: true });
@@ -821,7 +832,11 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       shape.moveTo(outerPoints[0].x, -outerPoints[0].z);
       for (let i = 1; i < outerPoints.length; i += 1) shape.lineTo(outerPoints[i].x, -outerPoints[i].z);
       shape.closePath();
+      // A multipolygon may contain several outer islands. Attach each hole
+      // only to the outer ring that contains it, not to every island.
       for (const innerRing of area.inner) {
+        const probe = innerRing[0];
+        if (!probe || !geoPointInRing(probe, outerRing)) continue;
         const holePoints = innerRing.map(toWorld);
         if (holePoints.length < 4) continue;
         const hole = new THREE.Path();
