@@ -127,5 +127,5 @@ export async function fetchRouteImagery(points: GPXPoint[]): Promise<RouteImager
     }
   }
 
-  return { configured: true, queriedLocations, kartaviewPhotos, mapillaryImages, provider: 'kartaview' };
+  return { configured: true, queriedLocations, kartaviewPhotos, mapillaryImages };
 }
