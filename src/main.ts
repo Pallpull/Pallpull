@@ -1212,24 +1212,27 @@ function animate(){
       const groundAlignAlpha = 1 - Math.exp(-5.5 * dt);
       player.rotation.x += (targetGroundPitch - player.rotation.x) * groundAlignAlpha;
       player.rotation.z += (targetGroundRoll - player.rotation.z) * groundAlignAlpha;
-      const cadence = sprint ? (downhill ? 15.5 : uphill ? 12 : 13.5)
+      const cadence = sprint ? (downhill ? 15.2 : uphill ? 13.4 : 14.2)
         : (downhill ? 9.2 : uphill ? 7 : 8);
       walkTime+=dt*cadence;
-      const stride = sprint ? (downhill ? .78 : uphill ? .48 : .65)
+      // Sprint uses a quicker, more compact stride; uphill steps lift more at the knee.
+      const stride = sprint ? (downhill ? .68 : uphill ? .52 : .62)
         : (downhill ? .52 : uphill ? .38 : .5);
       const gaitL=Math.sin(walkTime),gaitR=-gaitL;
       legL.rotation.x=gaitL*stride;
       legR.rotation.x=gaitR*stride;
       // Bend the knee mainly during swing; downhill running uses extra flex for a controlled landing.
-      const kneeFlex=(swing:number)=>Math.max(0,swing)*(.48+(downhill?.22:0)+(sprint?.08:0));
+      const kneeFlex=(swing:number)=>Math.max(0,swing)*(.48+(downhill?.2:0)+(uphill?.12:0)+(sprint?.16:0));
       kneeL.rotation.x=kneeFlex(gaitL);
       kneeR.rotation.x=kneeFlex(gaitR);
       footL.rotation.x=-kneeL.rotation.x*.42+(uphill?-.08:downhill?.1:0);
       footR.rotation.x=-kneeR.rotation.x*.42+(uphill?-.08:downhill?.1:0);
-      armL.rotation.x=-gaitL*stride*.72;
-      armR.rotation.x=-gaitR*stride*.72;
-      // Lean the upper body slightly into climbs and keep a compact, quick downhill stride.
-      const targetLean = uphill ? .2 : downhill ? .13 : sprint ? .04 : 0;
+      const armSwing = sprint ? .9 : .72;
+      armL.rotation.x=-gaitL*stride*armSwing;
+      armR.rotation.x=-gaitR*stride*armSwing;
+      // A forward trunk lean and stronger arm drive distinguish sprinting from walking.
+      const targetLean = sprint ? (uphill ? .25 : downhill ? .18 : .12)
+        : uphill ? .2 : downhill ? .13 : 0;
       torso.rotation.x += (targetLean-torso.rotation.x)*(1-Math.exp(-7*dt));
       pack.rotation.x = torso.rotation.x;
       head.rotation.x = -torso.rotation.x*.45;
