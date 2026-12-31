@@ -63,3 +63,12 @@
 - Current cache is in-memory only and is cleared when a new GPX is imported or the page reloads. There is no IndexedDB/offline cache, DEM chunk streaming, mesh LOD, or server-side tile service yet.
 - Overpass remains a public shared dependency; large routes and busy periods can still cause missing scenery or delays. Chunk boundaries may also duplicate or clip OSM ways because geometry is currently returned per query area.
 - Build and Android browser behaviour have not yet been verified after this change.
+
+
+## Stage 3 first playable systems — 2026-12-31
+- Added stamina that drains while sprinting and recovers while walking or resting. Low stamina reduces movement speed.
+- Added three equipment-load presets (light, standard, heavy) that trade movement speed, stamina capacity, drain, and recovery.
+- Added a simulated in-game day/night cycle with a visible WIB clock and changing sky, fog, and lighting. The clock advances one in-game minute per real second while gameplay is active.
+- Added simulated dynamic weather states (clear, cloudy, rain), with changing visibility/light and a simple rain particle effect. Weather is simulated, not live meteorological data.
+- Added stamina, weather, and time indicators to the HUD.
+- Limitations: no hydration/food inventory, equipment item slots, shelter, terrain-dependent weather, or real-world weather API integration yet. The current weather and day/night systems are prototype mechanics and require browser/device playtesting.
