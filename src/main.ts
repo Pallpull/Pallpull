@@ -1016,7 +1016,9 @@ gpxInput.addEventListener('change', async () => {
     return;
   }
   try {
-    const route = parseGPX(await file.text());
+    const xmlText = await file.text();
+    if (loadGeneration !== routeLoadGeneration) return;
+    const route = parseGPX(xmlText);
     importedRoute = route;
     routeCenterLat = route.points.reduce((sum, point) => sum + point.lat, 0) / route.points.length;
     routeCenterLon = route.points.reduce((sum, point) => sum + point.lon, 0) / route.points.length;
