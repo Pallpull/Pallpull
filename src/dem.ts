@@ -12,8 +12,9 @@ export interface DemGrid {
   metersPerWorldUnit: number;
 }
 
-const GRID_COLUMNS = 40;
-const GRID_ROWS = 40;
+const MIN_GRID_CELLS = 40;
+const MAX_GRID_CELLS = 56;
+const TARGET_SAMPLE_SPACING_METERS = 200;
 const MAX_POINTS_PER_REQUEST = 100;
 const VERTICAL_SCALE = 0.035;
 
@@ -29,6 +30,12 @@ export async function fetchDemGrid(
   }
 
   const extent = halfExtentMeters;
+  // Keep at least the original 40x40 detail, then add samples for larger GPX areas.
+  // The cap limits mobile memory and Open-Meteo request volume.
+  const gridCells = Math.max(MIN_GRID_CELLS, Math.min(MAX_GRID_CELLS,
+    Math.ceil((extent * 2) / TARGET_SAMPLE_SPACING_METERS) + 1));
+  const columns = gridCells;
+  const rows = gridCells;
   const minX = -extent;
   const maxX = extent;
   const minZ = -extent;
@@ -36,10 +43,10 @@ export async function fetchDemGrid(
   const cosLat = longitudeScaleFactor(centerLat);
   const coordinates: { lat: number; lon: number }[] = [];
 
-  for (let row = 0; row < GRID_ROWS; row += 1) {
-    const z = minZ + (maxZ - minZ) * row / (GRID_ROWS - 1);
-    for (let column = 0; column < GRID_COLUMNS; column += 1) {
-      const x = minX + (maxX - minX) * column / (GRID_COLUMNS - 1);
+  for (let row = 0; row < rows; row += 1) {
+    const z = minZ + (maxZ - minZ) * row / (rows - 1);
+    for (let column = 0; column < columns; column += 1) {
+      const x = minX + (maxX - minX) * column / (columns - 1);
       coordinates.push({
         lat: centerLat - z / 111320,
         lon: centerLon + x / (111320 * cosLat),
@@ -81,8 +88,8 @@ export async function fetchDemGrid(
 
   const referenceElevationM = elevations.reduce((sum, value) => sum + value, 0) / elevations.length;
   return {
-    columns: GRID_COLUMNS,
-    rows: GRID_ROWS,
+    columns,
+    rows,
     minX,
     maxX,
     minZ,
