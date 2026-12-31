@@ -47,3 +47,6 @@ select,button{font:600 12px Inter,sans-serif}select{width:100%;padding:12px;back
 .imagery-photo b{font-size:9px;color:#eef5e8}
 .imagery-photo span{font-size:8px;color:#c0df8c;font-variant-numeric:tabular-nums}
 .imagery-photo small{font-size:7px;line-height:1.35;color:#aab9ae;overflow-wrap:anywhere}
+
+
+.imagery-feature-row{font-size:8px;line-height:1.4;color:#d6dfd3;padding:4px 6px;border-left:2px solid #c0df8c;background:#20352f;overflow-wrap:anywhere}
