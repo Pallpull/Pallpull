@@ -41,4 +41,8 @@
 - Calculates route distance, cumulative ascent/descent, and min/max elevation when elevation samples exist.
 - Added GPX file selection (15 MB limit), route summary, elevation profile, and a visible route overlay in the 3D scene.
 - Current limitation: route overlay is fitted to the existing procedural placeholder terrain. It is not yet aligned to real DEM elevation or OSM terrain/features. Large-scale route map projection is simplified for the prototype.
-- Next: validate GPX import in browser, then connect DEM elevation tiles and OSM features with caching and chunk loading.
+- Added `src/dem.ts`: fetches a route-centred 32×32 elevation grid from Open-Meteo in batches of at most 100 coordinates, then bilinearly samples it to deform the terrain mesh.
+- When DEM data loads, terrain, trees, rocks, the provisional trail, and the imported GPX overlay are repositioned against the sampled elevation surface. If the request fails, the procedural terrain remains available.
+- DEM vertical relief is visually scaled for the prototype; it is not a surveyed, metre-perfect simulation. GLO-90 source resolution is 90 m, and the current grid samples more sparsely than the source resolution on long routes.
+- Attribution and data-quality limitations are shown in the GPX import panel.
+- Still missing: browser/device validation, OSM scenery, true route-segment handling, persistent terrain caching, and dynamic terrain chunks.
