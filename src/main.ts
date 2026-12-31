@@ -226,13 +226,27 @@ const pack=new THREE.Mesh(new THREE.BoxGeometry(.48,.65,.22),darkMat);pack.posit
 // Bright chest marker makes the character's forward direction readable.
 const directionMarker=new THREE.Mesh(new THREE.ConeGeometry(.13,.3,3),new THREE.MeshStandardMaterial({color:0xd7f58a,emissive:0x526b20,emissiveIntensity:.35,flatShading:true}));
 directionMarker.rotation.x=-Math.PI/2;directionMarker.position.set(0,1.48,-.39);player.add(directionMarker);
-// Pivoted limbs allow the stride to react to uphill and downhill terrain.
+// Articulated legs: hip, knee and foot pivots make slope-specific steps readable.
 const legL=new THREE.Group(),legR=new THREE.Group();
-const legMeshL=new THREE.Mesh(new THREE.CapsuleGeometry(.13,.48,3,6),darkMat);
-const legMeshR=legMeshL.clone();
-legMeshL.position.y=-.24;legMeshR.position.y=-.24;
+const kneeL=new THREE.Group(),kneeR=new THREE.Group();
+const footL=new THREE.Group(),footR=new THREE.Group();
+const thighGeo=new THREE.CapsuleGeometry(.105,.25,3,6);
+const shinGeo=new THREE.CapsuleGeometry(.09,.27,3,6);
+const thighL=new THREE.Mesh(thighGeo,darkMat),thighR=thighL.clone();
+const shinL=new THREE.Mesh(shinGeo,darkMat),shinR=shinL.clone();
+const shoeGeo=new THREE.BoxGeometry(.19,.12,.34);
+const shoeL=new THREE.Mesh(shoeGeo,new THREE.MeshStandardMaterial({color:0x343b3b,roughness:.95}));
+const shoeR=shoeL.clone();
+thighL.position.y=-.18;thighR.position.y=-.18;
+shinL.position.y=-.16;shinR.position.y=-.16;
+shoeL.position.set(0,-.32,-.09);shoeR.position.copy(shoeL.position);
 legL.position.set(-.18,.72,0);legR.position.set(.18,.72,0);
-legL.add(legMeshL);legR.add(legMeshR);player.add(legL,legR);
+kneeL.position.y=-.36;kneeR.position.y=-.36;
+footL.position.y=-.32;footR.position.y=-.32;
+legL.add(thighL,kneeL);legR.add(thighR,kneeR);
+kneeL.add(shinL,footL);kneeR.add(shinR,footR);
+footL.add(shoeL);footR.add(shoeR);
+player.add(legL,legR);
 const armL=new THREE.Group(),armR=new THREE.Group();
 const armMeshL=new THREE.Mesh(new THREE.CapsuleGeometry(.095,.42,3,6),bodyMat);
 const armMeshR=armMeshL.clone();
@@ -1203,10 +1217,17 @@ function animate(){
       walkTime+=dt*cadence;
       const stride = sprint ? (downhill ? .78 : uphill ? .48 : .65)
         : (downhill ? .52 : uphill ? .38 : .5);
-      legL.rotation.x=Math.sin(walkTime)*stride;
-      legR.rotation.x=-Math.sin(walkTime)*stride;
-      armL.rotation.x=-Math.sin(walkTime)*stride*.72;
-      armR.rotation.x=Math.sin(walkTime)*stride*.72;
+      const gaitL=Math.sin(walkTime),gaitR=-gaitL;
+      legL.rotation.x=gaitL*stride;
+      legR.rotation.x=gaitR*stride;
+      // Bend the knee mainly during swing; downhill running uses extra flex for a controlled landing.
+      const kneeFlex=(swing:number)=>Math.max(0,swing)*(.48+(downhill?.22:0)+(sprint?.08:0));
+      kneeL.rotation.x=kneeFlex(gaitL);
+      kneeR.rotation.x=kneeFlex(gaitR);
+      footL.rotation.x=-kneeL.rotation.x*.42+(uphill?-.08:downhill?.1:0);
+      footR.rotation.x=-kneeR.rotation.x*.42+(uphill?-.08:downhill?.1:0);
+      armL.rotation.x=-gaitL*stride*.72;
+      armR.rotation.x=-gaitR*stride*.72;
       // Lean the upper body slightly into climbs and keep a compact, quick downhill stride.
       const targetLean = uphill ? .2 : downhill ? .13 : sprint ? .04 : 0;
       torso.rotation.x += (targetLean-torso.rotation.x)*(1-Math.exp(-7*dt));
@@ -1231,6 +1252,8 @@ function animate(){
       pack.rotation.x=torso.rotation.x;
       head.rotation.x=-torso.rotation.x*.45;
       legL.rotation.x*=Math.exp(-8*dt);legR.rotation.x*=Math.exp(-8*dt);
+      kneeL.rotation.x*=Math.exp(-8*dt);kneeR.rotation.x*=Math.exp(-8*dt);
+      footL.rotation.x*=Math.exp(-8*dt);footR.rotation.x*=Math.exp(-8*dt);
       armL.rotation.x*=Math.exp(-8*dt);armR.rotation.x*=Math.exp(-8*dt);
     }
     updateRouteProgress();
