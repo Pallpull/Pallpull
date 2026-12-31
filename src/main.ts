@@ -671,18 +671,24 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
     height: number, depth: number, material: THREE.Material, surfaceOffset: number,
   ) => {
     const dx = b.x - a.x, dz = b.z - a.z;
-    const totalLength = Math.hypot(dx, dz);
-    if (totalLength < 0.2) return;
-    const count = Math.max(1, Math.ceil(totalLength / 2.5));
+    const horizontalLength = Math.hypot(dx, dz);
+    if (horizontalLength < 0.2) return;
+    // Shorter pieces reduce terrain mismatch on steep or uneven trail sections.
+    const count = Math.max(1, Math.ceil(horizontalLength / 1.5));
     for (let index = 0; index < count; index += 1) {
       const t0 = index / count, t1 = (index + 1) / count;
       const x0 = a.x + dx * t0, z0 = a.z + dz * t0;
       const x1 = a.x + dx * t1, z1 = a.z + dz * t1;
-      const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-      const segmentLength = Math.hypot(x1 - x0, z1 - z0);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(segmentLength + 0.04, height, depth), material);
-      mesh.position.set(mx, terrainHeight(mx, mz) + surfaceOffset, mz);
-      mesh.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
+      const y0 = terrainHeight(x0, z0) + surfaceOffset;
+      const y1 = terrainHeight(x1, z1) + surfaceOffset;
+      const start = new THREE.Vector3(x0, y0, z0);
+      const end = new THREE.Vector3(x1, y1, z1);
+      const direction = end.clone().sub(start);
+      const segmentLength = direction.length();
+      if (segmentLength < 0.15) continue;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(segmentLength + 0.025, height, depth), material);
+      mesh.position.copy(start).add(end).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), direction.normalize());
       group.add(mesh);
     }
   };
