@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { parseGPX, type GPXRoute } from './gpx';
 import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
 import { fetchOsmWays } from './osm';
-import { fetchRouteImagery, type RouteImageryPhoto } from './imagery';
+import { fetchRouteImagery, type RouteImageryPhoto, type RouteMapFeature } from './imagery';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -298,17 +298,18 @@ let routeWorldSegmentStarts = new Set<number>([0]);
 let routeProgressDistance = 0;
 let routeProgressIndex = 0;
 let routeCompleted = false;
+let mapillaryFeatureGroup: THREE.Group | null = null;
 let routeOffPath = false;
 
-function renderImageryPhotos(photos: RouteImageryPhoto[]): void {
+function renderImageryPhotos(photos: RouteImageryPhoto[], features: RouteMapFeature[]): void {
   gpxImagery.replaceChildren();
   const heading = document.createElement('strong');
-  heading.textContent = `FOTO REFERENSI (${photos.length})`;
+  heading.textContent = `FOTO REFERENSI (${photos.length}) · OBJEK GEOSPASIAL (${features.length})`;
   gpxImagery.append(heading);
 
-  if (!photos.length) {
+  if (!photos.length && !features.length) {
     const empty = document.createElement('p');
-    empty.textContent = 'Belum ada foto dengan koordinat yang bisa dibaca.';
+    empty.textContent = 'Belum ada foto atau objek Mapillary yang memiliki koordinat.';
     gpxImagery.append(empty);
     return;
   }
@@ -346,6 +347,23 @@ function renderImageryPhotos(photos: RouteImageryPhoto[]): void {
     }
     card.append(details);
     gpxImagery.append(card);
+  }
+
+  if (features.length) {
+    const featureHeading = document.createElement('strong');
+    featureHeading.textContent = 'OBJEK DENGAN POSISI GEOGRAFIS';
+    gpxImagery.append(featureHeading);
+    for (const feature of features.slice(0, 16)) {
+      const row = document.createElement('p');
+      row.className = 'imagery-feature-row';
+      row.textContent = `${feature.objectValue} · ${feature.latitude.toFixed(5)}, ${feature.longitude.toFixed(5)}`;
+      gpxImagery.append(row);
+    }
+    if (features.length > 16) {
+      const note = document.createElement('p');
+      note.textContent = `Menampilkan 16 dari ${features.length} objek geospasial.`;
+      gpxImagery.append(note);
+    }
   }
 
   if (photos.length > 12) {
@@ -393,6 +411,80 @@ function disposeOsmGroup(group: THREE.Group): void {
       materials.forEach((material) => material.dispose());
     }
   });
+}
+
+function clearMapillaryFeatureMarkers(): void {
+  if (!mapillaryFeatureGroup) return;
+  disposeOsmGroup(mapillaryFeatureGroup);
+  mapillaryFeatureGroup = null;
+}
+
+function renderMapillaryFeatureMarkers(features: RouteMapFeature[]): void {
+  clearMapillaryFeatureMarkers();
+  const group = new THREE.Group();
+  const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x75634a, roughness: 0.9 });
+  const signMaterial = new THREE.MeshStandardMaterial({ color: 0xc6d2a0, roughness: 0.82 });
+  const metalMaterial = new THREE.MeshStandardMaterial({ color: 0x777f7b, roughness: 0.72, metalness: 0.18 });
+  const benchMaterial = new THREE.MeshStandardMaterial({ color: 0x806747, roughness: 0.9 });
+
+  for (const feature of features) {
+    const value = feature.objectValue.toLowerCase();
+    const x = (feature.longitude - routeCenterLon) * 111320 *
+      Math.cos(routeCenterLat * Math.PI / 180) * worldScale;
+    const z = -(feature.latitude - routeCenterLat) * 111320 * worldScale;
+    const y = terrainHeight(x, z);
+    const item = new THREE.Group();
+    item.position.set(x, y, z);
+
+    if (feature.objectType === 'traffic_sign' || value.includes('signage--information') ||
+        value.includes('signage--advertisement') || value.includes('guide')) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.065, 1.65, 6), poleMaterial);
+      pole.position.y = 0.82;
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.48, 0.1), signMaterial);
+      board.position.y = 1.48;
+      item.add(pole, board);
+    } else if (value.includes('bench')) {
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.1, 0.34), benchMaterial);
+      seat.position.y = 0.52;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 0.09), benchMaterial);
+      back.position.set(0, 0.78, 0.13);
+      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.08), metalMaterial);
+      const leg2 = legs.clone();
+      legs.position.set(-0.4, 0.25, 0);
+      leg2.position.set(0.4, 0.25, 0);
+      item.add(seat, back, legs, leg2);
+    } else if (value.includes('hydrant')) {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.58, 8), new THREE.MeshStandardMaterial({ color: 0xb34b3c, roughness: 0.8 }));
+      base.position.y = 0.29;
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), base.material);
+      cap.position.y = 0.62;
+      item.add(base, cap);
+    } else if (value.includes('pole') || value.includes('street-light') || value.includes('street_light')) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 3.1, 7), metalMaterial);
+      pole.position.y = 1.55;
+      item.add(pole);
+      if (value.includes('street-light') || value.includes('street_light')) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.07, 0.07), metalMaterial);
+        arm.position.set(0.32, 2.95, 0);
+        item.add(arm);
+      }
+    } else if (value.includes('temporary-barrier') || value.includes('traffic-cone')) {
+      const barrier = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.72, 0.16), signMaterial);
+      barrier.position.y = 0.36;
+      item.add(barrier);
+    } else {
+      continue;
+    }
+    item.userData.mapillaryFeatureId = feature.id;
+    item.userData.mapillaryObjectValue = feature.objectValue;
+    item.traverse((object) => {
+      if (object instanceof THREE.Mesh) object.castShadow = true;
+    });
+    group.add(item);
+  }
+
+  scene.add(group);
+  mapillaryFeatureGroup = group;
 }
 
 function clearOsmFeatures(): void {
@@ -811,6 +903,7 @@ gpxInput.addEventListener('change', async () => {
     player.position.set(startX, terrainHeight(startX, startZ), startZ);
     activeDemGrid = null;
     clearOsmFeatures();
+    clearMapillaryFeatureMarkers();
     prepareOsmRoutePrefetch(route);
     showGpxRoute(route);
     prepareRouteProgress(route);
@@ -849,8 +942,9 @@ gpxInput.addEventListener('change', async () => {
       if (!imagery.configured) {
         gpxStatus.textContent += ' · KartaView belum aktif (Worker belum dikonfigurasi)';
       } else {
-        gpxStatus.textContent += ` · Foto: KartaView ${imagery.kartaviewPhotos}, Mapillary ${imagery.mapillaryImages}`;
-        renderImageryPhotos(imagery.photos);
+        gpxStatus.textContent += ` · Foto: KartaView ${imagery.kartaviewPhotos}, Mapillary ${imagery.mapillaryImages} · objek geospasial Mapillary: ${imagery.mapillaryFeatures}`;
+        renderImageryPhotos(imagery.photos, imagery.features);
+        renderMapillaryFeatureMarkers(imagery.features);
       }
     }).catch(() => {
       if (currentImagerySearch === imagerySearchGeneration) gpxStatus.textContent += ' · Pencarian foto gagal';
