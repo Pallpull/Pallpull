@@ -21,6 +21,7 @@ export function conformGeometryToTerrain(
   verticalOffset = 0,
   maxEdgeLength = 6,
   maxDepth = 4,
+  maxOutputTriangles = 25000,
 ): THREE.BufferGeometry {
   const source = geometry.getAttribute('position');
   if (!source || source.count < 3 || maxEdgeLength <= 0 || maxDepth < 0) return geometry;
@@ -28,6 +29,8 @@ export function conformGeometryToTerrain(
   const indices = geometry.getIndex();
   const triangleCount = indices ? indices.count / 3 : source.count / 3;
   const positions: number[] = [];
+  const triangleBudget = Math.max(triangleCount, Math.floor(maxOutputTriangles));
+  let pendingTriangles = triangleCount;
   const readPoint = (index: number): HorizontalPoint => ({
     x: source.getX(index),
     z: source.getZ(index),
@@ -35,7 +38,8 @@ export function conformGeometryToTerrain(
 
   const appendTriangle = (a: HorizontalPoint, b: HorizontalPoint, c: HorizontalPoint, depth: number): void => {
     const longest = Math.max(distance(a, b), distance(b, c), distance(c, a));
-    if (longest > maxEdgeLength && depth < maxDepth) {
+    if (longest > maxEdgeLength && depth < maxDepth && pendingTriangles + 3 <= triangleBudget) {
+      pendingTriangles += 3;
       const ab = midpoint(a, b);
       const bc = midpoint(b, c);
       const ca = midpoint(c, a);
@@ -45,6 +49,7 @@ export function conformGeometryToTerrain(
       appendTriangle(ab, bc, ca, depth + 1);
       return;
     }
+    pendingTriangles -= 1;
     for (const point of [a, b, c]) {
       positions.push(point.x, heightAt(point.x, point.z) + verticalOffset, point.z);
     }
