@@ -60,3 +60,11 @@ test('collects relation member ways across active chunks for duplicate suppressi
   ]);
   assert.deepEqual([...ids].sort((a, b) => a - b), [10, 11, 12]);
 });
+
+test('discards rings containing invalid geographic coordinates', () => {
+  const rings = assembleRings([
+    [p(0, 0), p(0, 1), p(Number.NaN, 1), p(0, 0)],
+    [p(0, 0), p(0, 1), p(1, 1), p(0, 0)],
+  ]);
+  assert.equal(rings.length, 1);
+});
