@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assembleRings, assembleRelationAreas, collectRelationMemberWayIds, getOsmCacheEntry, setOsmCacheEntry } from '../src/osm.ts';
+import { assembleRings, assembleRelationAreas, collectRelationMemberWayIds, getOsmCacheEntry, setOsmCacheEntry, isValidOsmBounds } from '../src/osm.ts';
 import type { OsmPoint } from '../src/osm.ts';
 
 const p = (lat: number, lon: number): OsmPoint => ({ lat, lon });
@@ -78,4 +78,12 @@ test('bounds OSM chunk cache and refreshes recently accessed entries', () => {
   setOsmCacheEntry(cache, 'c', empty, 2);
   assert.deepEqual([...cache.keys()], ['a', 'c']);
   assert.equal(cache.has('b'), false);
+});
+
+test('accepts bounded OSM queries and rejects invalid or oversized boxes', () => {
+  assert.equal(isValidOsmBounds(-7.51, 110.39, -7.50, 110.40), true);
+  assert.equal(isValidOsmBounds(-91, 110, -90, 111), false);
+  assert.equal(isValidOsmBounds(-7, 110, -8, 111), false);
+  assert.equal(isValidOsmBounds(-5, 100, 5, 101), false);
+  assert.equal(isValidOsmBounds(-7, 181, -6, 182), false);
 });
