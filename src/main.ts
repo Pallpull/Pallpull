@@ -689,7 +689,7 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       tags.natural === 'heath' || tags.landuse === 'forest' ||
       tags.landuse === 'grass' || tags.landuse === 'meadow' || tags.landuse === 'orchard';
     const isBuilding = Boolean(tags.building);
-    const isBarrierLine = ['fence', 'wall', 'handrail', 'guard_rail', 'retaining_wall', 'chain', 'cable_barrier', 'barrier_board', 'hedge', 'ditch', 'jersey_barrier', 'log', 'rope'].includes(tags.barrier ?? '');
+    const isBarrierLine = ['fence', 'wall', 'handrail', 'guard_rail', 'retaining_wall', 'chain', 'cable_barrier', 'barrier_board', 'hedge', 'ditch', 'jersey_barrier', 'log', 'rope', 'gate', 'lift_gate', 'swing_gate', 'bar', 'entrance', 'cycle_barrier', 'motorcycle_barrier', 'cattle_grid'].includes(tags.barrier ?? '');
     if (isClosed && (isGreen || isBuilding)) {
       const shape = new THREE.Shape();
       shape.moveTo(points[0].x, -points[0].z);
@@ -718,6 +718,25 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
     } else if (points.length >= 2 && tags.barrier === 'log') {
       for (let i = 0; i < points.length - 1; i += 1) {
         addTerrainAlignedSegments(points[i], points[i + 1], 0.24, 0.24, timberMaterial, 0.12);
+      }
+    } else if (points.length >= 2 && ['gate', 'lift_gate', 'swing_gate', 'bar', 'entrance', 'cycle_barrier', 'motorcycle_barrier', 'cattle_grid'].includes(tags.barrier ?? '')) {
+      // Linear gate features are often mapped as ways rather than single nodes.
+      // Render end posts and a beam along the mapped geometry instead of dropping them.
+      const isEntrance = tags.barrier === 'entrance';
+      const isLowBarrier = tags.barrier === 'cycle_barrier' || tags.barrier === 'motorcycle_barrier' || tags.barrier === 'cattle_grid';
+      for (const endpoint of [points[0], points[points.length - 1]]) {
+        const postHeight = isLowBarrier ? 0.78 : 1.25;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, postHeight, 0.14), metalMaterial);
+        post.position.set(endpoint.x, terrainHeight(endpoint.x, endpoint.z) + postHeight / 2, endpoint.z);
+        group.add(post);
+      }
+      if (!isEntrance) {
+        const beamHeight = isLowBarrier ? 0.58 : 1.02;
+        for (let i = 0; i < points.length - 1; i += 1) {
+          addTerrainAlignedSegments(points[i], points[i + 1], 0.13, 0.13,
+            tags.barrier === 'lift_gate' || tags.barrier === 'bar' ? gateBeamMaterial : metalMaterial,
+            beamHeight);
+        }
       }
     } else if (points.length >= 2 && isBarrierLine) {
       const isConcreteBarrier = tags.barrier === 'jersey_barrier';
