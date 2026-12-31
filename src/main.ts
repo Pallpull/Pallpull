@@ -639,6 +639,7 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
   const timberMaterial = new THREE.MeshStandardMaterial({ color: 0x62513e, roughness: 0.9, flatShading: true });
   const metalMaterial = new THREE.MeshStandardMaterial({ color: 0x656b68, roughness: 0.82, metalness: 0.18 });
   const gateBeamMaterial = new THREE.MeshStandardMaterial({ color: 0xd0bd91, roughness: 0.8, flatShading: true });
+  const waterwayMaterial = new THREE.MeshStandardMaterial({ color: 0x4b9fb7, roughness: 0.28, metalness: 0.05, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
   const markerBoardMaterial = new THREE.MeshStandardMaterial({ color: 0x9b8158, roughness: 0.85, flatShading: true });
   const markerPaintMaterial = new THREE.MeshStandardMaterial({ color: 0xc4d18a, roughness: 0.85, flatShading: true });
   const addNodeBox = (x: number, y: number, z: number, width: number, height: number, depth: number, material: THREE.Material) => {
@@ -777,6 +778,23 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
             group.add(post);
           }
         }
+      }
+    } else if (points.length >= 2 && Boolean(tags.waterway)) {
+      // Render mapped rivers and streams as terrain-following water strips, not hairline strokes.
+      const mappedWidth = Number.parseFloat(tags.width ?? '');
+      const defaultWidth = tags.waterway === 'river' ? 3.5 : tags.waterway === 'stream' ? 1.1 : 0.65;
+      const waterWidth = Number.isFinite(mappedWidth) && mappedWidth > 0
+        ? THREE.MathUtils.clamp(mappedWidth, 0.45, 14)
+        : defaultWidth;
+      for (let i = 0; i < points.length - 1; i += 1) {
+        const a = points[i], b = points[i + 1];
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const length = Math.hypot(dx, dz);
+        if (length < 0.2) continue;
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(length + 0.08, 0.045, waterWidth), waterwayMaterial);
+        mesh.position.set((a.x + b.x) / 2, terrainHeight((a.x + b.x) / 2, (a.z + b.z) / 2) + 0.12, (a.z + b.z) / 2);
+        mesh.rotation.y = -Math.atan2(dz, dx);
+        group.add(mesh);
       }
     } else if (points.length >= 2 && (isWater || isPath)) {
       const vertices = points.map((point) => new THREE.Vector3(
