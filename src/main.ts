@@ -288,9 +288,10 @@ const gpxStatus = document.querySelector<HTMLElement>('#gpx-status')!;
 const gpxStats = document.querySelector<HTMLElement>('#gpx-stats')!;
 const gpxProfile = document.querySelector<HTMLElement>('#gpx-profile')!;
 let importedRoute: GPXRoute | null = null;
-let importedRouteMesh: THREE.Mesh | null = null;
+let importedRouteMesh: THREE.Group | null = null;
 let routeWorldPoints: THREE.Vector3[] = [];
 let routeWorldCumulative: number[] = [];
+let routeWorldSegmentStarts = new Set<number>([0]);
 let routeProgressDistance = 0;
 let routeProgressIndex = 0;
 let routeCompleted = false;
@@ -463,8 +464,17 @@ function updateOsmChunks(force = false): void {
 function showGpxRoute(route: GPXRoute): void {
   if (importedRouteMesh) {
     scene.remove(importedRouteMesh);
-    importedRouteMesh.geometry.dispose();
-    (importedRouteMesh.material as THREE.Material).dispose();
+    importedRouteMesh.traverse((object) => {
+      if (object instanceof THREE.Mesh) object.geometry.dispose();
+    });
+    const materials = new Set<THREE.Material>();
+    importedRouteMesh.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        const list = Array.isArray(object.material) ? object.material : [object.material];
+        list.forEach((material) => materials.add(material));
+      }
+    });
+    materials.forEach((material) => material.dispose());
   }
 
   const centerLat = routeCenterLat;
@@ -475,38 +485,74 @@ function showGpxRoute(route: GPXRoute): void {
     z: -(point.lat - centerLat) * 111320,
   }));
   const scale = worldScale;
-  const sampled = projected.filter((_, index) =>
-    index % Math.max(1, Math.ceil(projected.length / 2500)) === 0,
-  );
-  const routePoints = sampled.map((point) => {
-    const x = point.x * scale;
-    const z = point.z * scale;
-    return new THREE.Vector3(x, terrainHeight(x, z) + 0.42, z);
+  const stride = Math.max(1, Math.ceil(projected.length / 2500));
+  const segmentStarts = new Set(route.segmentStartIndices);
+  const selectedIndices = projected
+    .map((_, index) => index)
+    .filter((index) => index % stride === 0
+      || index === projected.length - 1
+      || segmentStarts.has(index));
+  const routeGroup = new THREE.Group();
+  const routeMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe7d66e, emissive: 0x574718, roughness: 0.75,
   });
-  if (routePoints.length >= 2) {
+  const selectedSegments: number[][] = [];
+  let currentSegment: number[] = [];
+  for (const originalIndex of selectedIndices) {
+    if (segmentStarts.has(originalIndex) && currentSegment.length) {
+      selectedSegments.push(currentSegment);
+      currentSegment = [];
+    }
+    currentSegment.push(originalIndex);
+  }
+  if (currentSegment.length) selectedSegments.push(currentSegment);
+
+  for (const indices of selectedSegments) {
+    if (indices.length < 2) continue;
+    const routePoints = indices.map((index) => {
+      const point = projected[index];
+      const x = point.x * scale;
+      const z = point.z * scale;
+      return new THREE.Vector3(x, terrainHeight(x, z) + 0.42, z);
+    });
     const curve = new THREE.CatmullRomCurve3(routePoints);
-    importedRouteMesh = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, Math.max(80, routePoints.length * 2), 0.34, 5, false),
-      new THREE.MeshStandardMaterial({ color: 0xe7d66e, emissive: 0x574718, roughness: 0.75 }),
-    );
+    routeGroup.add(new THREE.Mesh(
+      new THREE.TubeGeometry(curve, Math.max(12, routePoints.length * 2), 0.34, 5, false),
+      routeMaterial,
+    ));
+  }
+  if (routeGroup.children.length) {
+    importedRouteMesh = routeGroup;
     scene.add(importedRouteMesh);
+  } else {
+    routeMaterial.dispose();
   }
 }
 
 
 function prepareRouteProgress(route: GPXRoute): void {
   const stride = Math.max(1, Math.ceil(route.points.length / 1600));
-  const selected = route.points.filter((_, index) =>
-    index % stride === 0 || index === route.points.length - 1,
-  );
+  const originalSegmentStarts = new Set(route.segmentStartIndices);
+  const selectedIndices = route.points
+    .map((_, index) => index)
+    .filter((index) => index % stride === 0
+      || index === route.points.length - 1
+      || originalSegmentStarts.has(index));
+  const selected = selectedIndices.map((index) => route.points[index]);
   const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
   routeWorldPoints = selected.map((point) => new THREE.Vector3(
     (point.lon - routeCenterLon) * 111320 * cosLat * worldScale,
     0,
     -(point.lat - routeCenterLat) * 111320 * worldScale,
   ));
+  routeWorldSegmentStarts = new Set<number>();
   routeWorldCumulative = [0];
   for (let i = 1; i < routeWorldPoints.length; i += 1) {
+    if (originalSegmentStarts.has(selectedIndices[i])) {
+      routeWorldSegmentStarts.add(i);
+      routeWorldCumulative.push(routeWorldCumulative[i - 1]);
+      continue;
+    }
     const dx = routeWorldPoints[i].x - routeWorldPoints[i - 1].x;
     const dz = routeWorldPoints[i].z - routeWorldPoints[i - 1].z;
     routeWorldCumulative.push(routeWorldCumulative[i - 1] + Math.hypot(dx, dz));
@@ -537,6 +583,8 @@ function updateRouteProgress(): void {
   const pz = player.position.z;
 
   for (let i = start; i <= end; i += 1) {
+    // Never project progress onto the artificial gap between GPX segments.
+    if (routeWorldSegmentStarts.has(i + 1)) continue;
     const a = routeWorldPoints[i];
     const b = routeWorldPoints[i + 1];
     const dx = b.x - a.x;
