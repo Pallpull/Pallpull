@@ -271,7 +271,7 @@ async function pumpOsmChunkQueue(generation: number): Promise<void> {
     }
   } finally {
     osmChunkBusy = false;
-    if (osmChunkQueue.length && generation === osmChunkGeneration) void pumpOsmChunkQueue(generation);
+    if (osmChunkQueue.length) void pumpOsmChunkQueue(osmChunkGeneration);
   }
 }
 
@@ -291,6 +291,7 @@ function updateOsmChunks(force = false): void {
     }
   }
   const wantedKeys = new Set(wanted.map((chunk) => chunk.key));
+  osmChunkQueue = osmChunkQueue.filter((chunk) => wantedKeys.has(chunk.key));
   for (const [key, group] of activeOsmChunks) {
     if (!wantedKeys.has(key)) {
       disposeOsmGroup(group);
