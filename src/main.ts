@@ -785,7 +785,7 @@ gpxInput.addEventListener('change', async () => {
       <div><b>${Math.round(route.descentM)} m</b><span>TURUN</span></div>
     `;
     renderGpxProfile(route);
-    void fetchRouteImagery(route.points).then((imagery) => {
+    void fetchRouteImagery(route.points, route.segmentStartIndices).then((imagery) => {
       if (!imagery.configured) {
         gpxStatus.textContent += ' · KartaView belum aktif (Worker belum dikonfigurasi)';
       } else {
