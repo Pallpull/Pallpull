@@ -39,9 +39,9 @@ test('terrain conformance preserves polygon holes and total horizontal area', ()
   shape.closePath();
   const hole = new THREE.Path();
   hole.moveTo(3, 3);
-  hole.lineTo(7, 3);
-  hole.lineTo(7, 7);
   hole.lineTo(3, 7);
+  hole.lineTo(7, 7);
+  hole.lineTo(7, 3);
   hole.closePath();
   shape.holes.push(hole);
   const geometry = new THREE.ShapeGeometry(shape);
