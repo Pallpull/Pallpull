@@ -247,6 +247,32 @@ legL.add(thighL,kneeL);legR.add(thighR,kneeR);
 kneeL.add(shinL,footL);kneeR.add(shinR,footR);
 footL.add(shoeL);footR.add(shoeR);
 player.add(legL,legR);
+
+// Reusable world-space scratch vectors for terrain contact correction.
+const soleWorld = new THREE.Vector3();
+const footWorld = new THREE.Vector3();
+const targetFootWorld = new THREE.Vector3();
+const targetFootLocal = new THREE.Vector3();
+function keepShoeAboveTerrain(foot: THREE.Group, shoe: THREE.Mesh): void {
+  shoe.updateWorldMatrix(true, false);
+  // The shoe box is 0.12 m tall; its local sole is at y = -0.06.
+  soleWorld.set(0, -0.06, 0);
+  shoe.localToWorld(soleWorld);
+  const groundY = terrainHeight(soleWorld.x, soleWorld.z) + 0.018;
+  const penetration = groundY - soleWorld.y;
+  // Correct only terrain penetration. A raised swing foot remains raised.
+  // Cap correction to avoid visibly stretching the leg on abrupt DEM changes.
+  if (penetration <= 0.002) return;
+  foot.getWorldPosition(footWorld);
+  targetFootWorld.copy(footWorld);
+  targetFootWorld.y += Math.min(penetration, 0.2);
+  if (!foot.parent) return;
+  foot.parent.updateWorldMatrix(true, false);
+  targetFootLocal.copy(targetFootWorld);
+  foot.parent.worldToLocal(targetFootLocal);
+  foot.position.copy(targetFootLocal);
+}
+
 const armL=new THREE.Group(),armR=new THREE.Group();
 const armMeshL=new THREE.Mesh(new THREE.CapsuleGeometry(.095,.42,3,6),bodyMat);
 const armMeshR=armMeshL.clone();
@@ -1264,6 +1290,11 @@ function animate(){
       footL.rotation.x*=Math.exp(-8*dt);footR.rotation.x*=Math.exp(-8*dt);
       armL.rotation.x*=Math.exp(-8*dt);armR.rotation.x*=Math.exp(-8*dt);
     }
+    // Keep each shoe from clipping through uneven terrain. This is a one-sided
+    // contact constraint: it raises penetrating soles but never drags swing feet down.
+    player.updateMatrixWorld(true);
+    keepShoeAboveTerrain(footL, shoeL);
+    keepShoeAboveTerrain(footR, shoeR);
     updateRouteProgress();
     cameraTarget.set(player.position.x,player.position.y+1.35,player.position.z);
     const horizontalDistance = Math.cos(cameraPitch) * cameraDistance;
