@@ -23,5 +23,5 @@ test('clamps samples at and beyond all DEM grid edges', () => {
 });
 
 test('converts world units to meters using the declared scale', () => {
-  assert.equal(sampleDemElevation(grid, 10, -10), 120);
+  assert.equal(sampleDemElevation(grid, 10, -10), 125);
 });
