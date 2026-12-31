@@ -37,8 +37,8 @@ export async function fetchDemGrid(
     for (let column = 0; column < GRID_COLUMNS; column += 1) {
       const x = minX + (maxX - minX) * column / (GRID_COLUMNS - 1);
       coordinates.push({
-        lat: centerLat - (z * metersPerWorldUnit) / 111320,
-        lon: centerLon + (x * metersPerWorldUnit) / (111320 * cosLat),
+        lat: centerLat - z / 111320,
+        lon: centerLon + x / (111320 * cosLat),
       });
     }
   }
@@ -78,7 +78,7 @@ export async function fetchDemGrid(
   };
 }
 
-export function sampleDemHeight(grid: DemGrid, worldX: number, worldZ: number): number {
+export function sampleDemElevation(grid: DemGrid, worldX: number, worldZ: number): number {
   const xMeters = worldX / grid.metersPerWorldUnit;
   const zMeters = worldZ / grid.metersPerWorldUnit;
   const gx = Math.max(0, Math.min(grid.columns - 1,
@@ -93,5 +93,9 @@ export function sampleDemHeight(grid: DemGrid, worldX: number, worldZ: number): 
   const top = at(x0, z0) * (1 - tx) + at(x1, z0) * tx;
   const bottom = at(x0, z1) * (1 - tx) + at(x1, z1) * tx;
   const elevation = top * (1 - tz) + bottom * tz;
-  return (elevation - grid.referenceElevationM) * VERTICAL_SCALE;
+  return elevation;
+}
+
+export function sampleDemHeight(grid: DemGrid, worldX: number, worldZ: number): number {
+  return (sampleDemElevation(grid, worldX, worldZ) - grid.referenceElevationM) * VERTICAL_SCALE;
 }
