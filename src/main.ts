@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { parseGPX, type GPXRoute } from './gpx';
 import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
-import { fetchOsmWays } from './osm';
+import { collectRelationMemberWayIds, fetchOsmWays } from './osm';
 import { conformGeometryToTerrain } from './terrain-geometry';
 import { fetchRouteImagery, type RouteImageryPhoto, type RouteMapFeature } from './imagery';
 import './style.css';
@@ -499,7 +499,11 @@ function disposeOsmGroup(group: THREE.Group): void {
 function rebuildActiveOsmChunkGroups(): void {
   for (const group of activeOsmChunks.values()) disposeOsmGroup(group);
   activeOsmChunks.clear();
-  const seen = { ways: new Set<number>(), nodes: new Set<number>(), areas: new Set<number>() };
+  const seen = {
+    ways: collectRelationMemberWayIds([...activeOsmChunkData.values()]),
+    nodes: new Set<number>(),
+    areas: new Set<number>(),
+  };
   const keys = [...activeOsmChunkData.keys()].sort((a, b) => {
     const [ax, az] = a.split(':').map(Number);
     const [bx, bz] = b.split(':').map(Number);
