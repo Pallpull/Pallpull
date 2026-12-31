@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { parseGPX, type GPXRoute } from './gpx';
 import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
 import { fetchOsmWays } from './osm';
-import { fetchRouteImagery } from './imagery';
+import { fetchRouteImagery, type RouteImageryPhoto } from './imagery';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -288,6 +288,8 @@ const gpxInput = document.querySelector<HTMLInputElement>('#gpx-file')!;
 const gpxStatus = document.querySelector<HTMLElement>('#gpx-status')!;
 const gpxStats = document.querySelector<HTMLElement>('#gpx-stats')!;
 const gpxProfile = document.querySelector<HTMLElement>('#gpx-profile')!;
+const gpxImagery = document.querySelector<HTMLElement>('#gpx-imagery')!;
+let imagerySearchGeneration = 0;
 let importedRoute: GPXRoute | null = null;
 let importedRouteMesh: THREE.Group | null = null;
 let routeWorldPoints: THREE.Vector3[] = [];
@@ -297,6 +299,61 @@ let routeProgressDistance = 0;
 let routeProgressIndex = 0;
 let routeCompleted = false;
 let routeOffPath = false;
+
+function renderImageryPhotos(photos: RouteImageryPhoto[]): void {
+  gpxImagery.replaceChildren();
+  const heading = document.createElement('strong');
+  heading.textContent = `FOTO REFERENSI (${photos.length})`;
+  gpxImagery.append(heading);
+
+  if (!photos.length) {
+    const empty = document.createElement('p');
+    empty.textContent = 'Belum ada foto dengan koordinat yang bisa dibaca.';
+    gpxImagery.append(empty);
+    return;
+  }
+
+  for (const photo of photos.slice(0, 12)) {
+    const card = document.createElement('article');
+    card.className = 'imagery-photo';
+    if (photo.thumbnailUrl) {
+      const image = document.createElement('img');
+      image.src = photo.thumbnailUrl;
+      image.alt = `Foto referensi ${photo.provider}`;
+      image.loading = 'lazy';
+      image.referrerPolicy = 'no-referrer';
+      card.append(image);
+    }
+
+    const details = document.createElement('div');
+    const provider = document.createElement('b');
+    provider.textContent = photo.provider === 'kartaview' ? 'KartaView' : 'Mapillary';
+    const coordinates = document.createElement('span');
+    coordinates.textContent = `${photo.latitude.toFixed(5)}, ${photo.longitude.toFixed(5)}`;
+    const metadata = document.createElement('small');
+    const fields = [
+      photo.heading === null ? null : `Arah ${Math.round(photo.heading)}°`,
+      photo.capturedAt,
+      photo.sequenceId ? `Urutan ${photo.sequenceId}` : null,
+      photo.width && photo.height ? `${photo.width}×${photo.height}` : null,
+    ].filter((value): value is string => Boolean(value));
+    metadata.textContent = fields.length ? fields.join(' · ') : 'Metadata tambahan tidak tersedia';
+    details.append(provider, coordinates, metadata);
+    if (photo.attribution) {
+      const attribution = document.createElement('small');
+      attribution.textContent = `Kontributor: ${photo.attribution}`;
+      details.append(attribution);
+    }
+    card.append(details);
+    gpxImagery.append(card);
+  }
+
+  if (photos.length > 12) {
+    const note = document.createElement('p');
+    note.textContent = `Menampilkan 12 dari ${photos.length} foto kandidat. Foto belum diverifikasi sebagai objek rute.`;
+    gpxImagery.append(note);
+  }
+}
 
 function renderGpxProfile(route: GPXRoute): void {
   if (route.minElevationM === null || route.maxElevationM === null) {
@@ -732,6 +789,8 @@ function updateRouteProgress(): void {
 gpxInput.addEventListener('change', async () => {
   const file = gpxInput.files?.[0];
   if (!file) return;
+  const currentImagerySearch = ++imagerySearchGeneration;
+  gpxImagery.replaceChildren();
   if (file.size > 15 * 1024 * 1024) {
     gpxStatus.textContent = 'File terlalu besar. Batas ukuran 15 MB.';
     gpxInput.value = '';
@@ -786,13 +845,15 @@ gpxInput.addEventListener('change', async () => {
     `;
     renderGpxProfile(route);
     void fetchRouteImagery(route.points, route.segmentStartIndices).then((imagery) => {
+      if (currentImagerySearch !== imagerySearchGeneration) return;
       if (!imagery.configured) {
         gpxStatus.textContent += ' · KartaView belum aktif (Worker belum dikonfigurasi)';
       } else {
-        gpxStatus.textContent += ` · Foto jalan: KartaView ${imagery.kartaviewPhotos}, Mapillary ${imagery.mapillaryImages} (metadata, belum menjadi objek 3D)`;
+        gpxStatus.textContent += ` · Foto: KartaView ${imagery.kartaviewPhotos}, Mapillary ${imagery.mapillaryImages}`;
+        renderImageryPhotos(imagery.photos);
       }
     }).catch(() => {
-      gpxStatus.textContent += ' · Pencarian KartaView gagal';
+      if (currentImagerySearch === imagerySearchGeneration) gpxStatus.textContent += ' · Pencarian foto gagal';
     });
   } catch (error) {
     gpxStatus.textContent = error instanceof Error ? error.message : 'GPX gagal dibaca.';
