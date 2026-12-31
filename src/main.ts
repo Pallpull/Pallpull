@@ -548,6 +548,29 @@ function worldToGeo(x: number, z: number): { lat: number; lon: number } {
 
 function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
   const group = new THREE.Group();
+  const hedgeMaterial = new THREE.MeshStandardMaterial({ color: 0x385b3b, roughness: 1, flatShading: true });
+  const ditchMaterial = new THREE.MeshStandardMaterial({ color: 0x514d40, roughness: 1, flatShading: true });
+  const concreteMaterial = new THREE.MeshStandardMaterial({ color: 0x96958d, roughness: 0.95, flatShading: true });
+  const addTerrainAlignedSegments = (
+    a: { x: number; z: number }, b: { x: number; z: number },
+    height: number, depth: number, material: THREE.Material, surfaceOffset: number,
+  ) => {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const totalLength = Math.hypot(dx, dz);
+    if (totalLength < 0.2) return;
+    const count = Math.max(1, Math.ceil(totalLength / 2.5));
+    for (let index = 0; index < count; index += 1) {
+      const t0 = index / count, t1 = (index + 1) / count;
+      const x0 = a.x + dx * t0, z0 = a.z + dz * t0;
+      const x1 = a.x + dx * t1, z1 = a.z + dz * t1;
+      const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+      const segmentLength = Math.hypot(x1 - x0, z1 - z0);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(segmentLength + 0.04, height, depth), material);
+      mesh.position.set(mx, terrainHeight(mx, mz) + surfaceOffset, mz);
+      mesh.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
+      group.add(mesh);
+    }
+  };
   const toWorld = (point: { lat: number; lon: number }) => ({
     x: (point.lon - routeCenterLon) * 111320 * Math.cos(routeCenterLat * Math.PI / 180) * worldScale,
     z: -(point.lat - routeCenterLat) * 111320 * worldScale,
@@ -581,19 +604,14 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       mesh.position.y = averageY + (isBuilding ? 0.16 : 0.04);
       group.add(mesh);
     } else if (points.length >= 2 && (tags.barrier === 'hedge' || tags.barrier === 'ditch')) {
+      const hedge = tags.barrier === 'hedge';
       for (let i = 0; i < points.length - 1; i += 1) {
-        const a = points[i], b = points[i + 1];
-        const dx = b.x - a.x, dz = b.z - a.z;
-        const length = Math.hypot(dx, dz);
-        if (length < 0.2) continue;
-        const hedge = tags.barrier === 'hedge';
-        const mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(length, hedge ? 1.15 : 0.18, hedge ? 0.8 : 0.9),
-          new THREE.MeshStandardMaterial({ color: hedge ? 0x385b3b : 0x514d40, roughness: 1, flatShading: true }),
+        addTerrainAlignedSegments(
+          points[i], points[i + 1],
+          hedge ? 1.15 : 0.10, hedge ? 0.8 : 0.55,
+          hedge ? hedgeMaterial : ditchMaterial,
+          hedge ? 0.58 : -0.045,
         );
-        mesh.position.set((a.x + b.x) / 2, (terrainHeight(a.x, a.z) + terrainHeight(b.x, b.z)) / 2 + (hedge ? 0.58 : -0.08), (a.z + b.z) / 2);
-        mesh.rotation.y = -Math.atan2(dz, dx);
-        group.add(mesh);
       }
     } else if (points.length >= 2 && isBarrierLine) {
       const isConcreteBarrier = tags.barrier === 'jersey_barrier';
@@ -602,13 +620,7 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       group.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: isConcreteBarrier ? 0xaaa69a : 0x786b59, transparent: true, opacity: 0.95 })));
       if (isConcreteBarrier) {
         for (let i = 0; i < points.length - 1; i += 1) {
-          const a = points[i], b = points[i + 1];
-          const dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz);
-          if (length < 0.2) continue;
-          const block = new THREE.Mesh(new THREE.BoxGeometry(length, 0.85, 0.55), new THREE.MeshStandardMaterial({ color: 0x96958d, roughness: 0.95 }));
-          block.position.set((a.x + b.x) / 2, (terrainHeight(a.x, a.z) + terrainHeight(b.x, b.z)) / 2 + 0.42, (a.z + b.z) / 2);
-          block.rotation.y = -Math.atan2(dz, dx);
-          group.add(block);
+          addTerrainAlignedSegments(points[i], points[i + 1], 0.85, 0.55, concreteMaterial, 0.42);
         }
       } else if (tags.barrier === 'fence' || tags.barrier === 'guard_rail' || tags.barrier === 'handrail') {
         for (let i = 0; i < points.length - 1; i += 1) {
