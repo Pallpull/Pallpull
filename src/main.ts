@@ -253,6 +253,27 @@ const soleWorld = new THREE.Vector3();
 const footWorld = new THREE.Vector3();
 const targetFootWorld = new THREE.Vector3();
 const targetFootLocal = new THREE.Vector3();
+function alignShoeToTerrain(
+  foot: THREE.Group, shoe: THREE.Mesh, hip: THREE.Group, knee: THREE.Group,
+): void {
+  shoe.updateWorldMatrix(true, false);
+  shoe.getWorldPosition(footWorld);
+  const sampleStep = 0.28;
+  const gx = (terrainHeight(footWorld.x + sampleStep, footWorld.z)
+    - terrainHeight(footWorld.x - sampleStep, footWorld.z)) / (2 * sampleStep);
+  const gz = (terrainHeight(footWorld.x, footWorld.z + sampleStep)
+    - terrainHeight(footWorld.x, footWorld.z - sampleStep)) / (2 * sampleStep);
+  const forwardX = -Math.sin(player.rotation.y);
+  const forwardZ = -Math.cos(player.rotation.y);
+  const rightX = Math.cos(player.rotation.y);
+  const rightZ = -Math.sin(player.rotation.y);
+  const desiredPitch = THREE.MathUtils.clamp(Math.atan(gx * forwardX + gz * forwardZ), -0.3, 0.3);
+  const desiredRoll = THREE.MathUtils.clamp(Math.atan(gx * rightX + gz * rightZ), -0.24, 0.24);
+  // Compensate for body tilt and leg swing so the sole follows the local slope.
+  foot.rotation.x = -hip.rotation.x - knee.rotation.x + desiredPitch - player.rotation.x;
+  foot.rotation.z = desiredRoll - player.rotation.z;
+}
+
 function keepShoeAboveTerrain(foot: THREE.Group, shoe: THREE.Mesh): void {
   // Rebuild from the neutral ankle offset each frame; otherwise yesterday's
   // correction would accumulate and leave the shoe hovering after a slope change.
@@ -1296,6 +1317,8 @@ function animate(){
     // Keep each shoe from clipping through uneven terrain. This is a one-sided
     // contact constraint: it raises penetrating soles but never drags swing feet down.
     player.updateMatrixWorld(true);
+    alignShoeToTerrain(footL, shoeL, legL, kneeL);
+    alignShoeToTerrain(footR, shoeR, legR, kneeR);
     keepShoeAboveTerrain(footL, shoeL);
     keepShoeAboveTerrain(footR, shoeR);
     updateRouteProgress();
