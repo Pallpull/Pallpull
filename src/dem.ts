@@ -44,26 +44,37 @@ export async function fetchDemGrid(
     }
   }
 
-  const elevations: number[] = [];
+  const batches: { lat: number; lon: number }[][] = [];
   for (let start = 0; start < coordinates.length; start += MAX_POINTS_PER_REQUEST) {
-    const batch = coordinates.slice(start, start + MAX_POINTS_PER_REQUEST);
-    const params = new URLSearchParams({
-      latitude: batch.map((point) => point.lat.toFixed(6)).join(','),
-      longitude: batch.map((point) => point.lon.toFixed(6)).join(','),
-    });
-    const response = await fetch(`https://api.open-meteo.com/v1/elevation?${params.toString()}`);
-    if (!response.ok) throw new Error(`Layanan DEM merespons HTTP ${response.status}.`);
-    const data = await response.json() as { elevation?: unknown };
-    if (!Array.isArray(data.elevation) || data.elevation.length !== batch.length) {
-      throw new Error('Data elevasi DEM tidak lengkap.');
-    }
-    for (const value of data.elevation) {
-      if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error('Data elevasi DEM tidak valid.');
-      }
-      elevations.push(value);
-    }
+    batches.push(coordinates.slice(start, start + MAX_POINTS_PER_REQUEST));
   }
+
+  // Fetch a small number of batches concurrently, preserving their geographic order.
+  const batchResults: number[][] = [];
+  for (let start = 0; start < batches.length; start += 4) {
+    const group = batches.slice(start, start + 4);
+    const results = await Promise.all(group.map(async (batch) => {
+      const params = new URLSearchParams({
+        latitude: batch.map((point) => point.lat.toFixed(6)).join(','),
+        longitude: batch.map((point) => point.lon.toFixed(6)).join(','),
+      });
+      const response = await fetch(`https://api.open-meteo.com/v1/elevation?${params.toString()}`);
+      if (!response.ok) throw new Error(`Layanan DEM merespons HTTP ${response.status}.`);
+      const data = await response.json() as { elevation?: unknown };
+      if (!Array.isArray(data.elevation) || data.elevation.length !== batch.length) {
+        throw new Error('Data elevasi DEM tidak lengkap.');
+      }
+      const values = data.elevation.map((value) => {
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+          throw new Error('Data elevasi DEM tidak valid.');
+        }
+        return value;
+      });
+      return values;
+    }));
+    batchResults.push(...results);
+  }
+  const elevations = batchResults.flat();
 
   const referenceElevationM = elevations.reduce((sum, value) => sum + value, 0) / elevations.length;
   return {
