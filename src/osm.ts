@@ -37,13 +37,18 @@ export function collectRelationMemberWayIds(chunks: OsmData[]): Set<number> {
 
 const RING_ENDPOINT_TOLERANCE = 1e-7;
 
+function isValidOsmPoint(point: OsmPoint): boolean {
+  return Number.isFinite(point.lat) && point.lat >= -90 && point.lat <= 90
+    && Number.isFinite(point.lon) && point.lon >= -180 && point.lon <= 180;
+}
+
 function samePoint(a: OsmPoint, b: OsmPoint): boolean {
   return Math.abs(a.lat - b.lat) <= RING_ENDPOINT_TOLERANCE
     && Math.abs(a.lon - b.lon) <= RING_ENDPOINT_TOLERANCE;
 }
 
 export function assembleRings(segments: OsmPoint[][]): OsmPoint[][] {
-  const pending = segments.filter((segment) => segment.length >= 2).map((segment) => [...segment]);
+  const pending = segments.filter((segment) => segment.length >= 2 && segment.every(isValidOsmPoint)).map((segment) => [...segment]);
   const rings: OsmPoint[][] = [];
   while (pending.length) {
     const ring = pending.shift()!;
@@ -71,7 +76,7 @@ export function assembleRings(segments: OsmPoint[][]): OsmPoint[][] {
 export function assembleRelationAreas(elements: OverpassElement[]): OsmArea[] {
   const areas: OsmArea[] = [];
   for (const relation of elements.filter((item) => item.type === 'relation' && item.members?.length)) {
-    const members = relation.members!.filter((member) => member.type === 'way' && member.geometry?.length);
+    const members = relation.members!.filter((member) => member.type === 'way' && member.geometry?.length && member.geometry.every(isValidOsmPoint));
     const outer = assembleRings(members.filter((member) => member.role !== 'inner').map((member) => member.geometry!));
     const inner = assembleRings(members.filter((member) => member.role === 'inner').map((member) => member.geometry!));
     if (outer.length) areas.push({ id: relation.id, tags: relation.tags ?? {}, outer, inner, memberWayIds: members.map((member) => member.ref) });
@@ -113,9 +118,9 @@ export async function fetchOsmWays(south: number, west: number, north: number, e
       if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
       const data = await response.json() as OverpassResponse;
       const elements = data.elements ?? [];
-      const ways = elements.filter((item) => item.type === 'way' && item.geometry && item.geometry.length >= 2)
+      const ways = elements.filter((item) => item.type === 'way' && item.geometry && item.geometry.length >= 2 && item.geometry.every(isValidOsmPoint))
         .slice(0, 1800).map((item) => ({ id: item.id, tags: item.tags ?? {}, geometry: item.geometry ?? [] }));
-      const nodes = elements.filter((item) => item.type === 'node' && Number.isFinite(item.lat) && Number.isFinite(item.lon))
+      const nodes = elements.filter((item) => item.type === 'node' && Number.isFinite(item.lat) && item.lat! >= -90 && item.lat! <= 90 && Number.isFinite(item.lon) && item.lon! >= -180 && item.lon! <= 180)
         .slice(0, 700).map((item) => ({ id: item.id, lat: item.lat!, lon: item.lon!, tags: item.tags ?? {} }));
       const areas = assembleRelationAreas(elements);
       return { ways, nodes, areas };
