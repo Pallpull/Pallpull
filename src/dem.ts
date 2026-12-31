@@ -20,6 +20,7 @@ export async function fetchDemGrid(
   centerLon: number,
   metersPerWorldUnit: number,
   halfExtentMeters = 120,
+  signal?: AbortSignal,
 ): Promise<DemGrid> {
   if (!Number.isFinite(metersPerWorldUnit) || metersPerWorldUnit <= 0) {
     throw new Error('Skala terrain tidak valid.');
@@ -58,7 +59,7 @@ export async function fetchDemGrid(
         latitude: batch.map((point) => point.lat.toFixed(6)).join(','),
         longitude: batch.map((point) => point.lon.toFixed(6)).join(','),
       });
-      const response = await fetch(`https://api.open-meteo.com/v1/elevation?${params.toString()}`);
+      const response = await fetch(`https://api.open-meteo.com/v1/elevation?${params.toString()}`, { signal });
       if (!response.ok) throw new Error(`Layanan DEM merespons HTTP ${response.status}.`);
       const data = await response.json() as { elevation?: unknown };
       if (!Array.isArray(data.elevation) || data.elevation.length !== batch.length) {
