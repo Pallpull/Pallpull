@@ -29,10 +29,15 @@ export async function fetchOsmWays(south: number, west: number, north: number, e
     way["waterway"]${bbox};
     way["highway"~"path|track|footway|steps|bridleway|service|residential|tertiary|unclassified"]${bbox};
     way["building"]${bbox};
-    way["barrier"~"fence|wall|handrail|guard_rail|retaining_wall|chain|cable_barrier|barrier_board"]${bbox};
-    node["barrier"~"gate|lift_gate|swing_gate|bar|bollard|block|entrance|cattle_grid"]${bbox};
+    way["barrier"~"fence|wall|handrail|guard_rail|retaining_wall|chain|cable_barrier|barrier_board|hedge|ditch|jersey_barrier"]${bbox};
+    node["barrier"~"gate|lift_gate|swing_gate|bar|bollard|block|entrance|cattle_grid|stile|kissing_gate|turnstile|jersey_barrier"]${bbox};
     node["tourism"="information"]${bbox};
     node["information"~"guidepost|board|map|route_marker|trail_blaze|post"]${bbox};
+    node["amenity"="bench"]${bbox};
+    node["emergency"="fire_hydrant"]${bbox};
+    node["man_made"~"street_lamp|utility_pole"]${bbox};
+    node["power"="pole"]${bbox};
+    node["highway"="street_lamp"]${bbox};
   );out geom;`;
   const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
   let lastError: unknown = new Error('Layanan OpenStreetMap tidak tersedia.');
