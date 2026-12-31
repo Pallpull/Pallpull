@@ -1,4 +1,4 @@
-import { longitudeScaleFactor } from './map-scale';
+import { longitudeScaleFactor } from './map-scale.ts';
 
 export interface DemGrid {
   columns: number;
