@@ -12,6 +12,12 @@ const pauseLayer = document.querySelector<HTMLDivElement>('#pause')!;
 const touchControls = document.querySelector<HTMLDivElement>('#touch-controls')!;
 const pauseButton = document.querySelector<HTMLButtonElement>('#pause-button')!;
 const elevationLabel = document.querySelector<HTMLElement>('#elevation')!;
+const staminaFill = document.querySelector<HTMLElement>('#stamina-fill')!;
+const staminaValue = document.querySelector<HTMLElement>('#stamina-value')!;
+const weatherLabel = document.querySelector<HTMLElement>('#weather-label')!;
+const timeLabel = document.querySelector<HTMLElement>('#time-label')!;
+const gearSelect = document.querySelector<HTMLSelectElement>('#gear')!;
+
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9eb6b2);
@@ -30,6 +36,77 @@ const sun = new THREE.DirectionalLight(0xffedcf, 2.3);
 sun.position.set(-35, 55, 25); sun.castShadow = true; sun.shadow.mapSize.set(1024,1024);
 sun.shadow.camera.left=-65;sun.shadow.camera.right=65;sun.shadow.camera.top=65;sun.shadow.camera.bottom=-65;
 scene.add(sun);
+
+// Stage 3: simulated time, weather, stamina and equipment load.
+const ambientLight = scene.children.find((item) => item instanceof THREE.HemisphereLight) as THREE.HemisphereLight;
+let gameMinutes = 6 * 60;
+let stamina = 100;
+let weather: 'Cerah' | 'Berawan' | 'Hujan' = 'Cerah';
+let weatherTimer = 95;
+let rainVisible = false;
+const rainCount = 420;
+const rainPositions = new Float32Array(rainCount * 3);
+for (let i = 0; i < rainCount; i += 1) {
+  rainPositions[i * 3] = (Math.random() - .5) * 110;
+  rainPositions[i * 3 + 1] = Math.random() * 45 + 4;
+  rainPositions[i * 3 + 2] = (Math.random() - .5) * 110;
+}
+const rainGeometry = new THREE.BufferGeometry();
+rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+const rain = new THREE.Points(rainGeometry, new THREE.PointsMaterial({ color: 0xb7d4df, size: .12, transparent: true, opacity: .7 }));
+rain.visible = false;
+scene.add(rain);
+
+function gearStats(): { maxStamina: number; drain: number; recovery: number; speed: number } {
+  const gear = gearSelect.value;
+  if (gear === 'light') return { maxStamina: 100, drain: 10, recovery: 19, speed: 1.08 };
+  if (gear === 'heavy') return { maxStamina: 125, drain: 15, recovery: 13, speed: .88 };
+  return { maxStamina: 112, drain: 12, recovery: 16, speed: 1 };
+}
+function setWeather(next: 'Cerah' | 'Berawan' | 'Hujan'): void {
+  weather = next;
+  rainVisible = next === 'Hujan';
+  rain.visible = rainVisible;
+  weatherLabel.textContent = next.toUpperCase();
+}
+function updateEnvironment(dt: number): void {
+  gameMinutes = (gameMinutes + dt) % 1440;
+  const hour = Math.floor(gameMinutes / 60);
+  const minute = Math.floor(gameMinutes % 60);
+  timeLabel.textContent = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const daylight = THREE.MathUtils.clamp((Math.sin((gameMinutes / 1440) * Math.PI * 2 - Math.PI / 2) + .18) / 1.18, 0.08, 1);
+  const night = 1 - daylight;
+  sun.intensity = .25 + daylight * 2.05;
+  ambientLight.intensity = .45 + daylight * 1.55;
+  sun.color.setRGB(1, .72 + daylight * .2, .55 + daylight * .42);
+  scene.background = new THREE.Color(0x101b2b).lerp(new THREE.Color(0x9eb6b2), daylight);
+  (scene.fog as THREE.Fog).color.copy(scene.background as THREE.Color);
+  const weatherDim = weather === 'Hujan' ? .58 : weather === 'Berawan' ? .82 : 1;
+  sun.intensity *= weatherDim;
+  ambientLight.intensity *= weatherDim;
+  (scene.fog as THREE.Fog).far = weather === 'Hujan' ? 105 : 190 - night * 35;
+  weatherTimer -= dt;
+  if (weatherTimer <= 0) {
+    const roll = Math.random();
+    setWeather(roll < .52 ? 'Cerah' : roll < .82 ? 'Berawan' : 'Hujan');
+    weatherTimer = 75 + Math.random() * 100;
+  }
+  if (rainVisible) {
+    const positions = rain.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < rainCount; i += 1) {
+      let y = positions.getY(i) - dt * 23;
+      if (y < 0) {
+        y = 35 + Math.random() * 12;
+        positions.setX(i, player.position.x + (Math.random() - .5) * 100);
+        positions.setZ(i, player.position.z + (Math.random() - .5) * 100);
+      }
+      positions.setY(i, y);
+    }
+    positions.needsUpdate = true;
+    rain.position.set(player.position.x, 0, player.position.z);
+  }
+}
+
 
 let activeDemGrid: DemGrid | null = null;
 let terrainMesh: THREE.Mesh | null = null;
@@ -112,6 +189,9 @@ for(let i=0;i<45;i++){const x=(Math.random()-.5)*100,z=(Math.random()-.5)*130;if
 
 const keys=new Set<string>();
 let active=false,paused=false,running=false;
+const gearDefaults = gearStats();
+stamina = gearDefaults.maxStamina;
+
 let moveX=0,moveY=0,walkTime=0;
 const clock=new THREE.Clock();
 const cameraTarget=new THREE.Vector3();
@@ -392,7 +472,7 @@ gpxInput.addEventListener('change', async () => {
   }
 });
 
-function start(){active=true;paused=false;startScreen.classList.add('hidden');pauseLayer.classList.add('hidden');hud.classList.remove('hidden');pauseButton.classList.remove('hidden');if(innerWidth<800)touchControls.classList.remove('hidden');}
+function start(){active=true;function start(){active=true;paused=false;startScreen.classList.add('hidden');pauseLayer.classList.add('hidden');hud.classList.remove('hidden');pauseButton.classList.remove('hidden');if(innerWidth<800)touchControls.classList.remove('hidden');}
 function pause(){if(!active)return;paused=true;pauseLayer.classList.remove('hidden');}
 function resume(){paused=false;pauseLayer.classList.add('hidden');}
 document.querySelector('#play')!.addEventListener('click',start);
@@ -422,6 +502,19 @@ function animate(){
     if(keys.has('w')||keys.has('arrowup'))z-=1;if(keys.has('s')||keys.has('arrowdown'))z+=1;
     const len=Math.hypot(x,z);if(len>1){x/=len;z/=len;}
     const sprint=running||keys.has('shift'),speed=sprint?8.2:4.4;
+    const gear = gearStats();
+    const sprintRequested = running || keys.has('shift');
+    const canSprint = sprintRequested && stamina > 1;
+    const sprint = canSprint;
+    const speed = (sprint ? 8.2 : 4.4) * gear.speed * (stamina < 12 ? .78 : 1);
+    const moving = len > .05;
+    if (canSprint && moving) stamina = Math.max(0, stamina - gear.drain * dt);
+    else stamina = Math.min(gear.maxStamina, stamina + gear.recovery * dt * (moving ? .55 : 1));
+    const staminaPercent = stamina / gear.maxStamina * 100;
+    staminaFill.style.width = `${staminaPercent.toFixed(0)}%`;
+    staminaValue.textContent = `${Math.round(stamina)} / ${gear.maxStamina}`;
+    updateEnvironment(dt);
+
     if(len>.05){player.position.x+=x*speed*dt;player.position.z+=z*speed*dt;player.rotation.y=Math.atan2(x,z);walkTime+=dt*(sprint?13:8);legL.rotation.x=Math.sin(walkTime)*.65;legR.rotation.x=-Math.sin(walkTime)*.65;}
     player.position.x=THREE.MathUtils.clamp(player.position.x,-105,105);player.position.z=THREE.MathUtils.clamp(player.position.z,-105,105);
     updateOsmChunks();
