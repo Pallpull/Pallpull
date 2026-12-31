@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { parseGPX, type GPXRoute } from './gpx';
+import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
+import { fetchOsmWays } from './osm';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -9,6 +12,14 @@ const pauseLayer = document.querySelector<HTMLDivElement>('#pause')!;
 const touchControls = document.querySelector<HTMLDivElement>('#touch-controls')!;
 const pauseButton = document.querySelector<HTMLButtonElement>('#pause-button')!;
 const elevationLabel = document.querySelector<HTMLElement>('#elevation')!;
+const routeProgressLabel = document.querySelector<HTMLElement>('#route-progress')!;
+const routeStatusLabel = document.querySelector<HTMLElement>('#route-status')!;
+const staminaFill = document.querySelector<HTMLElement>('#stamina-fill')!;
+const staminaValue = document.querySelector<HTMLElement>('#stamina-value')!;
+const weatherLabel = document.querySelector<HTMLElement>('#weather-label')!;
+const timeLabel = document.querySelector<HTMLElement>('#time-label')!;
+const gearSelect = document.querySelector<HTMLSelectElement>('#gear')!;
+
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9eb6b2);
@@ -28,22 +39,140 @@ sun.position.set(-35, 55, 25); sun.castShadow = true; sun.shadow.mapSize.set(102
 sun.shadow.camera.left=-65;sun.shadow.camera.right=65;sun.shadow.camera.top=65;sun.shadow.camera.bottom=-65;
 scene.add(sun);
 
+// Stage 3: simulated time, weather, stamina and equipment load.
+const ambientLight = scene.children.find((item) => item instanceof THREE.HemisphereLight) as THREE.HemisphereLight;
+let gameMinutes = 6 * 60;
+let stamina = 100;
+let weather: 'Cerah' | 'Berawan' | 'Hujan' = 'Cerah';
+let weatherTimer = 95;
+let rainVisible = false;
+const rainCount = 420;
+const rainPositions = new Float32Array(rainCount * 3);
+for (let i = 0; i < rainCount; i += 1) {
+  rainPositions[i * 3] = (Math.random() - .5) * 110;
+  rainPositions[i * 3 + 1] = Math.random() * 45 + 4;
+  rainPositions[i * 3 + 2] = (Math.random() - .5) * 110;
+}
+const rainGeometry = new THREE.BufferGeometry();
+rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+const rain = new THREE.Points(rainGeometry, new THREE.PointsMaterial({ color: 0xb7d4df, size: .12, transparent: true, opacity: .7 }));
+rain.visible = false;
+scene.add(rain);
+
+function gearStats(): { maxStamina: number; drain: number; recovery: number; speed: number } {
+  const gear = gearSelect.value;
+  if (gear === 'light') return { maxStamina: 100, drain: 10, recovery: 19, speed: 1.08 };
+  if (gear === 'heavy') return { maxStamina: 125, drain: 15, recovery: 13, speed: .88 };
+  return { maxStamina: 112, drain: 12, recovery: 16, speed: 1 };
+}
+function setWeather(next: 'Cerah' | 'Berawan' | 'Hujan'): void {
+  weather = next;
+  rainVisible = next === 'Hujan';
+  rain.visible = rainVisible;
+  weatherLabel.textContent = next.toUpperCase();
+}
+function updateEnvironment(dt: number): void {
+  gameMinutes = (gameMinutes + dt) % 1440;
+  const hour = Math.floor(gameMinutes / 60);
+  const minute = Math.floor(gameMinutes % 60);
+  timeLabel.textContent = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const daylight = THREE.MathUtils.clamp((Math.sin((gameMinutes / 1440) * Math.PI * 2 - Math.PI / 2) + .18) / 1.18, 0.08, 1);
+  const night = 1 - daylight;
+  sun.intensity = .25 + daylight * 2.05;
+  ambientLight.intensity = .45 + daylight * 1.55;
+  sun.color.setRGB(1, .72 + daylight * .2, .55 + daylight * .42);
+  scene.background = new THREE.Color(0x101b2b).lerp(new THREE.Color(0x9eb6b2), daylight);
+  (scene.fog as THREE.Fog).color.copy(scene.background as THREE.Color);
+  const weatherDim = weather === 'Hujan' ? .58 : weather === 'Berawan' ? .82 : 1;
+  sun.intensity *= weatherDim;
+  ambientLight.intensity *= weatherDim;
+  (scene.fog as THREE.Fog).far = weather === 'Hujan' ? 105 : 190 - night * 35;
+  weatherTimer -= dt;
+  if (weatherTimer <= 0) {
+    const roll = Math.random();
+    setWeather(roll < .52 ? 'Cerah' : roll < .82 ? 'Berawan' : 'Hujan');
+    weatherTimer = 75 + Math.random() * 100;
+  }
+  if (rainVisible) {
+    const positions = rain.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < rainCount; i += 1) {
+      let y = positions.getY(i) - dt * 23;
+      if (y < 0) {
+        y = 35 + Math.random() * 12;
+        positions.setX(i, player.position.x + (Math.random() - .5) * 100);
+        positions.setZ(i, player.position.z + (Math.random() - .5) * 100);
+      }
+      positions.setY(i, y);
+    }
+    positions.needsUpdate = true;
+    rain.position.set(player.position.x, 0, player.position.z);
+  }
+}
+
+
+let activeDemGrid: DemGrid | null = null;
+let terrainMesh: THREE.Mesh | null = null;
+const groundAnchors: { object: THREE.Object3D; x: number; z: number; offset: number }[] = [];
+let worldScale = 1;
+let routeCenterLat = 0;
+let routeCenterLon = 0;
+
 function terrainHeight(x:number,z:number):number {
+  if (activeDemGrid) return sampleDemHeight(activeDemGrid, x, z);
   const broad = 3.2*Math.sin(x*.045)*Math.cos(z*.038)+2.1*Math.sin((x+z)*.075);
   const ridge = 8*Math.exp(-Math.pow((x+z*.35-28)/22,2));
   const hill = 13*Math.exp(-((x-42)**2+(z+58)**2)/1700);
   return broad+ridge+hill-2;
 }
+function terrainVertexColor(x: number, z: number): THREE.Color {
+  const step = 1.15;
+  const dx = (terrainHeight(x + step, z) - terrainHeight(x - step, z)) / (step * 2);
+  const dz = (terrainHeight(x, z + step) - terrainHeight(x, z - step)) / (step * 2);
+  const slope = Math.hypot(dx, dz);
+  const height = terrainHeight(x, z);
+  const grass = new THREE.Color(0x63795b);
+  const alpine = new THREE.Color(0x777d69);
+  const exposedRock = new THREE.Color(0x77756b);
+  const highBlend = THREE.MathUtils.smoothstep(height, 5, 18) * 0.48;
+  const rockBlend = THREE.MathUtils.smoothstep(slope, 0.32, 0.9);
+  return grass.lerp(alpine, highBlend).lerp(exposedRock, rockBlend);
+}
+
+function updateTerrainGeometry(): void {
+  if (!terrainMesh) return;
+  const geometry = terrainMesh.geometry;
+  const position = geometry.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) {
+    const x = position.getX(i), z = position.getZ(i);
+    position.setY(i, terrainHeight(x, z));
+    const color = terrainVertexColor(x, z);
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  position.needsUpdate = true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+}
+
 function makeTerrain(quality:string) {
-  const segments = quality==='low'?90:quality==='high'?190:135;
+  const segments = quality==='low'?96:quality==='high'?210:165;
   const geo = new THREE.PlaneGeometry(240,240,segments,segments);
   geo.rotateX(-Math.PI/2);
   const pos=geo.attributes.position;
   for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i);pos.setY(i,terrainHeight(x,z));}
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i += 1) {
+    const color = terrainVertexColor(pos.getX(i), pos.getZ(i));
+    colors[i * 3] = color.r; colors[i * 3 + 1] = color.g; colors[i * 3 + 2] = color.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mat=new THREE.MeshStandardMaterial({color:0x63795b,roughness:1,flatShading:true});
-  const mesh=new THREE.Mesh(geo,mat);mesh.receiveShadow=true;scene.add(mesh);
-  // distant mountain silhouettes
+  const mat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:1,flatShading:true});
+  const mesh=new THREE.Mesh(geo,mat);mesh.receiveShadow=true;scene.add(mesh);terrainMesh=mesh;
+  // Distant mountain silhouettes provide a layered skyline beyond the DEM tile.
   for(let i=0;i<7;i++){
     const angle=i/7*Math.PI*2, radius=105+Math.random()*20;
     const h=24+Math.random()*24;
@@ -59,9 +188,9 @@ const leafMats=[0x315b43,0x426a4a,0x536f4c].map(c=>new THREE.MeshStandardMateria
 function tree(x:number,z:number,scale=1){
   const y=terrainHeight(x,z);
   const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.16*scale,.24*scale,1.8*scale,5),trunkMat);
-  trunk.position.set(x,y+.9*scale,z);trunk.castShadow=true;scene.add(trunk);
+  trunk.position.set(x,y+.9*scale,z);trunk.castShadow=true;scene.add(trunk);groundAnchors.push({object:trunk,x,z,offset:.9*scale});
   const crown=new THREE.Mesh(new THREE.ConeGeometry(1.25*scale,3.5*scale,6),leafMats[Math.floor(Math.random()*leafMats.length)]);
-  crown.position.set(x,y+3.1*scale,z);crown.castShadow=true;scene.add(crown);
+  crown.position.set(x,y+3.1*scale,z);crown.castShadow=true;scene.add(crown);groundAnchors.push({object:crown,x,z,offset:3.1*scale});
 }
 const treeCount=260;
 for(let i=0;i<treeCount;i++){
@@ -73,8 +202,15 @@ for(let i=0;i<treeCount;i++){
 const trailPts:THREE.Vector3[]=[];
 for(let i=0;i<=100;i++){const z=24-i*1.25,x=Math.sin(i*.055)*4;trailPts.push(new THREE.Vector3(x,terrainHeight(x,z)+.13,z));}
 const trailGeo=new THREE.BufferGeometry().setFromPoints(trailPts);
-const trail=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trailPts),160,1.15,5,false),new THREE.MeshStandardMaterial({color:0x9a8768,roughness:1}));
+let trail=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trailPts),160,1.15,5,false),new THREE.MeshStandardMaterial({color:0x9a8768,roughness:1}));
 scene.add(trail);
+function refreshGroundObjects(): void {
+  for (const anchor of groundAnchors) anchor.object.position.y = terrainHeight(anchor.x, anchor.z) + anchor.offset;
+  const points = trailPts.map((point) => new THREE.Vector3(point.x, terrainHeight(point.x, point.z) + .13, point.z));
+  const oldGeometry = trail.geometry;
+  trail.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 160, 1.15, 5, false);
+  oldGeometry.dispose();
+}
 
 // Character group
 const player=new THREE.Group();scene.add(player);
@@ -84,23 +220,520 @@ const skinMat=new THREE.MeshStandardMaterial({color:0xc98f6c,roughness:1});
 const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.34,.62,4,7),bodyMat);torso.position.y=1.25;torso.castShadow=true;player.add(torso);
 const head=new THREE.Mesh(new THREE.SphereGeometry(.27,8,6),skinMat);head.position.y=1.95;head.castShadow=true;player.add(head);
 const pack=new THREE.Mesh(new THREE.BoxGeometry(.48,.65,.22),darkMat);pack.position.set(0,1.35,.32);player.add(pack);
+// Bright chest marker makes the character's forward direction readable.
+const directionMarker=new THREE.Mesh(new THREE.ConeGeometry(.13,.3,3),new THREE.MeshStandardMaterial({color:0xd7f58a,emissive:0x526b20,emissiveIntensity:.35,flatShading:true}));
+directionMarker.rotation.x=-Math.PI/2;directionMarker.position.set(0,1.48,-.39);player.add(directionMarker);
 const legL=new THREE.Mesh(new THREE.CapsuleGeometry(.13,.48,3,6),darkMat),legR=legL.clone();
 legL.position.set(-.18,.48,0);legR.position.set(.18,.48,0);player.add(legL,legR);
 player.position.set(0,terrainHeight(0,20),20);
 
 // small rocks
 const rockMat=new THREE.MeshStandardMaterial({color:0x777b70,roughness:1,flatShading:true});
-for(let i=0;i<45;i++){const x=(Math.random()-.5)*100,z=(Math.random()-.5)*130;if(Math.abs(x)<7)continue;const r=new THREE.Mesh(new THREE.DodecahedronGeometry(.35+Math.random()*1.1,0),rockMat);r.position.set(x,terrainHeight(x,z)+.3,z);r.scale.y=.55;r.rotation.set(Math.random(),Math.random(),Math.random());r.castShadow=true;scene.add(r);}
+for(let i=0;i<45;i++){const x=(Math.random()-.5)*100,z=(Math.random()-.5)*130;if(Math.abs(x)<7)continue;const r=new THREE.Mesh(new THREE.DodecahedronGeometry(.35+Math.random()*1.1,0),rockMat);r.position.set(x,terrainHeight(x,z)+.3,z);r.scale.y=.55;r.rotation.set(Math.random(),Math.random(),Math.random());r.castShadow=true;scene.add(r);groundAnchors.push({object:r,x,z,offset:.3});}
 
 const keys=new Set<string>();
 let active=false,paused=false,running=false;
+const gearDefaults = gearStats();
+stamina = gearDefaults.maxStamina;
+
 let moveX=0,moveY=0,walkTime=0;
 const clock=new THREE.Clock();
 const cameraTarget=new THREE.Vector3();
 const cameraDesired=new THREE.Vector3();
+// Orbit camera: drag on the game view to rotate, and use the wheel to zoom.
+let cameraYaw = 0;
+let cameraPitch = 0.385;
+let cameraDistance = 10.25;
+let cameraManualUntil = 0;
+let cameraPointer: number | null = null;
+let cameraLastX = 0;
+let cameraLastY = 0;
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  if (!active || paused) return;
+  // Touch browsers may report button differently; only reject non-primary mouse buttons.
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  cameraPointer = event.pointerId;
+  cameraLastX = event.clientX;
+  cameraLastY = event.clientY;
+  event.preventDefault();
+  try { renderer.domElement.setPointerCapture(event.pointerId); } catch { /* global pointer listeners remain as fallback */ }
+});
+addEventListener('pointermove', (event) => {
+  if (cameraPointer !== event.pointerId || !active || paused) return;
+  const dx = event.clientX - cameraLastX;
+  const dy = event.clientY - cameraLastY;
+  cameraLastX = event.clientX;
+  cameraLastY = event.clientY;
+  cameraYaw -= dx * 0.008;
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch + dy * 0.006, 0.12, 1.15);
+  cameraManualUntil = Date.now() + 1600;
+});
+function releaseCameraPointer(event: PointerEvent): void {
+  if (cameraPointer === event.pointerId) cameraPointer = null;
+}
+addEventListener('pointerup', releaseCameraPointer);
+addEventListener('pointercancel', releaseCameraPointer);
+renderer.domElement.addEventListener('wheel', (event) => {
+  if (!active || paused) return;
+  event.preventDefault();
+  cameraDistance = THREE.MathUtils.clamp(cameraDistance + event.deltaY * 0.012, 5.5, 17);
+}, { passive: false });
 const characterSelect=document.querySelector<HTMLSelectElement>('#character')!;
 characterSelect.addEventListener('change',()=>{const colors=[0xd45a36,0x3276a1,0xb65a85,0x9670b7];bodyMat.color.setHex(colors[Number(characterSelect.value)]);});
 document.querySelector<HTMLSelectElement>('#quality')!.addEventListener('change',(e)=>{const q=(e.target as HTMLSelectElement).value;renderer.setPixelRatio(Math.min(devicePixelRatio,q==='low'?1:q==='high'?2:1.5));sun.shadow.mapSize.set(q==='low'?512:q==='high'?2048:1024,q==='low'?512:q==='high'?2048:1024);});
+
+
+const gpxInput = document.querySelector<HTMLInputElement>('#gpx-file')!;
+const gpxStatus = document.querySelector<HTMLElement>('#gpx-status')!;
+const gpxStats = document.querySelector<HTMLElement>('#gpx-stats')!;
+const gpxProfile = document.querySelector<HTMLElement>('#gpx-profile')!;
+let importedRoute: GPXRoute | null = null;
+let importedRouteMesh: THREE.Group | null = null;
+let routeWorldPoints: THREE.Vector3[] = [];
+let routeWorldCumulative: number[] = [];
+let routeWorldSegmentStarts = new Set<number>([0]);
+let routeProgressDistance = 0;
+let routeProgressIndex = 0;
+let routeCompleted = false;
+let routeOffPath = false;
+
+function renderGpxProfile(route: GPXRoute): void {
+  if (route.minElevationM === null || route.maxElevationM === null) {
+    gpxProfile.innerHTML = '<span>File ini tidak menyertakan data elevasi.</span>';
+    return;
+  }
+  const values = route.points.flatMap((point) => point.ele === null ? [] : [point.ele]);
+  const min = route.minElevationM;
+  const range = Math.max(1, route.maxElevationM - min);
+  const sampled = values.filter((_, index) => index % Math.max(1, Math.ceil(values.length / 90)) === 0);
+  const points = sampled.map((value, index) => {
+    const x = sampled.length < 2 ? 0 : index / (sampled.length - 1) * 300;
+    const y = 54 - ((value - min) / range) * 44;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  gpxProfile.innerHTML = `<svg viewBox="0 0 300 60" role="img" aria-label="Profil elevasi GPX"><polyline points="${points}" fill="none" stroke="#c0df8c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><small>${Math.round(min)} m — ${Math.round(route.maxElevationM)} m</small>`;
+}
+
+const OSM_CHUNK_SIZE = 48;
+const OSM_KEEP_RADIUS = 1;
+const osmChunkCache = new Map<string, import('./osm').OsmData>();
+const activeOsmChunks = new Map<string, THREE.Group>();
+let osmChunkQueue: { x: number; z: number; key: string }[] = [];
+let osmChunkBusy = false;
+let lastOsmChunkPlayerX = Number.NaN;
+let lastOsmChunkPlayerZ = Number.NaN;
+let osmChunkGeneration = 0;
+
+function disposeOsmGroup(group: THREE.Group): void {
+  scene.remove(group);
+  group.traverse((object) => {
+    if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => material.dispose());
+    }
+  });
+}
+
+function clearOsmFeatures(): void {
+  osmChunkGeneration += 1;
+  osmChunkQueue = [];
+  for (const group of activeOsmChunks.values()) disposeOsmGroup(group);
+  activeOsmChunks.clear();
+  osmChunkCache.clear();
+  lastOsmChunkPlayerX = Number.NaN;
+  lastOsmChunkPlayerZ = Number.NaN;
+}
+
+function worldToGeo(x: number, z: number): { lat: number; lon: number } {
+  return {
+    lat: routeCenterLat - z / (111320 * worldScale),
+    lon: routeCenterLon + x / (111320 * Math.cos(routeCenterLat * Math.PI / 180) * worldScale),
+  };
+}
+
+function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
+  const group = new THREE.Group();
+  const toWorld = (point: { lat: number; lon: number }) => ({
+    x: (point.lon - routeCenterLon) * 111320 * Math.cos(routeCenterLat * Math.PI / 180) * worldScale,
+    z: -(point.lat - routeCenterLat) * 111320 * worldScale,
+  });
+  for (const way of data.ways) {
+    const tags = way.tags;
+    const isClosed = way.geometry.length > 3 &&
+      way.geometry[0].lat === way.geometry[way.geometry.length - 1].lat &&
+      way.geometry[0].lon === way.geometry[way.geometry.length - 1].lon;
+    const points = way.geometry.map(toWorld);
+    const isWater = Boolean(tags.waterway) || tags.natural === 'water';
+    const isPath = Boolean(tags.highway);
+    const isGreen = tags.natural === 'wood' || tags.natural === 'scrub' ||
+      tags.natural === 'heath' || tags.landuse === 'forest' ||
+      tags.landuse === 'grass' || tags.landuse === 'meadow' || tags.landuse === 'orchard';
+    const isBuilding = Boolean(tags.building);
+    const isBarrierLine = ['fence', 'wall', 'handrail', 'guard_rail', 'retaining_wall', 'chain', 'cable_barrier', 'barrier_board'].includes(tags.barrier ?? '');
+    if (isClosed && (isGreen || isBuilding)) {
+      const shape = new THREE.Shape();
+      shape.moveTo(points[0].x, -points[0].z);
+      for (let i = 1; i < points.length; i += 1) shape.lineTo(points[i].x, -points[i].z);
+      shape.closePath();
+      const geometry = new THREE.ShapeGeometry(shape);
+      geometry.rotateX(-Math.PI / 2);
+      const averageY = points.reduce((sum, point) => sum + terrainHeight(point.x, point.z), 0) / points.length;
+      const material = new THREE.MeshStandardMaterial({
+        color: isBuilding ? 0x8b8272 : tags.natural === 'wood' || tags.landuse === 'forest' ? 0x35583e : 0x617b4c,
+        roughness: 1, transparent: true, opacity: isBuilding ? 0.9 : 0.62, side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.y = averageY + (isBuilding ? 0.16 : 0.04);
+      group.add(mesh);
+    } else if (points.length >= 2 && isBarrierLine) {
+      const vertices = points.map((point) => new THREE.Vector3(point.x, terrainHeight(point.x, point.z) + 0.62, point.z));
+      const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
+      group.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0x786b59, transparent: true, opacity: 0.95 })));
+      if (tags.barrier === 'fence' || tags.barrier === 'guard_rail' || tags.barrier === 'handrail') {
+        for (let i = 0; i < points.length - 1; i += 1) {
+          const a = points[i], b = points[i + 1];
+          const length = Math.hypot(b.x - a.x, b.z - a.z);
+          const count = Math.max(1, Math.ceil(length / 3));
+          for (let j = 0; j <= count; j += 1) {
+            const t = j / count, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.15, 0.11), new THREE.MeshStandardMaterial({ color: 0x62594b, roughness: 0.9 }));
+            post.position.set(x, terrainHeight(x, z) + 0.58, z);
+            group.add(post);
+          }
+        }
+      }
+    } else if (points.length >= 2 && (isWater || isPath)) {
+      const vertices = points.map((point) => new THREE.Vector3(
+        point.x, terrainHeight(point.x, point.z) + (isWater ? 0.24 : 0.19), point.z,
+      ));
+      const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
+      const color = isWater ? 0x4b9fb7 : tags.highway === 'path' || tags.highway === 'track' ? 0xb59b70 : 0x77766d;
+      group.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({
+        color, transparent: true, opacity: isWater ? 0.92 : 0.8,
+      })));
+    }
+  }
+  for (const node of data.nodes) {
+    const point = toWorld(node);
+    const y = terrainHeight(point.x, point.z);
+    const tags = node.tags;
+    const barrier = tags.barrier ?? '';
+    const info = tags.information ?? '';
+    const isGuide = info === 'guidepost' || info === 'post' || tags.tourism === 'information';
+    if (barrier === 'bollard' || barrier === 'block') {
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, barrier === 'block' ? 0.65 : 0.9, 7), new THREE.MeshStandardMaterial({ color: barrier === 'block' ? 0x77736b : 0x5d625e, roughness: 0.85 }));
+      bollard.position.set(point.x, y + (barrier === 'block' ? 0.33 : 0.45), point.z);
+      group.add(bollard);
+    } else if (barrier === 'bar' || barrier === 'gate' || barrier === 'lift_gate' || barrier === 'swing_gate' || barrier === 'entrance') {
+      const postMaterial = new THREE.MeshStandardMaterial({ color: 0x514b40, roughness: 0.8 });
+      const beamMaterial = new THREE.MeshStandardMaterial({ color: barrier === 'lift_gate' || barrier === 'bar' ? 0xd6c5a0 : 0x6f604a, roughness: 0.75 });
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.35, 0.16), postMaterial);
+      post.position.set(point.x, y + 0.68, point.z);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.13, 0.13), beamMaterial);
+      beam.position.set(point.x, y + 1.12, point.z);
+      group.add(post, beam);
+    } else if (isGuide || info === 'board' || info === 'map' || info === 'route_marker' || info === 'trail_blaze') {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.75, 6), new THREE.MeshStandardMaterial({ color: 0x62503a, roughness: 0.9 }));
+      pole.position.set(point.x, y + 0.88, point.z);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(info === 'board' || info === 'map' ? 1.05 : 0.8, 0.52, 0.09), new THREE.MeshStandardMaterial({ color: info === 'route_marker' || info === 'trail_blaze' ? 0xc4d18a : 0x9b8158, roughness: 0.85 }));
+      board.position.set(point.x, y + 1.55, point.z);
+      group.add(pole, board);
+    }
+  }
+  return group;
+}
+
+async function pumpOsmChunkQueue(generation: number): Promise<void> {
+  if (osmChunkBusy) return;
+  osmChunkBusy = true;
+  try {
+    while (osmChunkQueue.length && generation === osmChunkGeneration) {
+      const chunk = osmChunkQueue.shift()!;
+      if (activeOsmChunks.has(chunk.key)) continue;
+      let osmData = osmChunkCache.get(chunk.key);
+      if (!osmData) {
+        const min = worldToGeo(chunk.x * OSM_CHUNK_SIZE, chunk.z * OSM_CHUNK_SIZE);
+        const max = worldToGeo((chunk.x + 1) * OSM_CHUNK_SIZE, (chunk.z + 1) * OSM_CHUNK_SIZE);
+        const south = Math.min(min.lat, max.lat), north = Math.max(min.lat, max.lat);
+        const west = Math.min(min.lon, max.lon), east = Math.max(min.lon, max.lon);
+        try {
+          osmData = await fetchOsmWays(south, west, north, east);
+          if (generation !== osmChunkGeneration) break;
+          osmChunkCache.set(chunk.key, osmData);
+        } catch {
+          continue;
+        }
+      }
+      if (generation !== osmChunkGeneration) break;
+      const group = renderOsmChunk(osmData);
+      activeOsmChunks.set(chunk.key, group);
+      scene.add(group);
+    }
+  } finally {
+    osmChunkBusy = false;
+    if (osmChunkQueue.length) void pumpOsmChunkQueue(osmChunkGeneration);
+  }
+}
+
+function updateOsmChunks(force = false): void {
+  if (!importedRoute) return;
+  const moved = Math.hypot(player.position.x - lastOsmChunkPlayerX, player.position.z - lastOsmChunkPlayerZ);
+  if (!force && moved < 10) return;
+  lastOsmChunkPlayerX = player.position.x;
+  lastOsmChunkPlayerZ = player.position.z;
+  const cx = Math.floor(player.position.x / OSM_CHUNK_SIZE);
+  const cz = Math.floor(player.position.z / OSM_CHUNK_SIZE);
+  const wanted: { x: number; z: number; key: string }[] = [];
+  for (let dz = -OSM_KEEP_RADIUS; dz <= OSM_KEEP_RADIUS; dz += 1) {
+    for (let dx = -OSM_KEEP_RADIUS; dx <= OSM_KEEP_RADIUS; dx += 1) {
+      const x = cx + dx, z = cz + dz;
+      wanted.push({ x, z, key: `${x}:${z}` });
+    }
+  }
+  const wantedKeys = new Set(wanted.map((chunk) => chunk.key));
+  osmChunkQueue = osmChunkQueue.filter((chunk) => wantedKeys.has(chunk.key));
+  for (const [key, group] of activeOsmChunks) {
+    if (!wantedKeys.has(key)) {
+      disposeOsmGroup(group);
+      activeOsmChunks.delete(key);
+    }
+  }
+  const queued = new Set(osmChunkQueue.map((chunk) => chunk.key));
+  const missing = wanted.filter((chunk) => !activeOsmChunks.has(chunk.key) && !queued.has(chunk.key));
+  missing.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
+  osmChunkQueue.push(...missing);
+  void pumpOsmChunkQueue(osmChunkGeneration);
+}
+
+function showGpxRoute(route: GPXRoute): void {
+  if (importedRouteMesh) {
+    scene.remove(importedRouteMesh);
+    importedRouteMesh.traverse((object) => {
+      if (object instanceof THREE.Mesh) object.geometry.dispose();
+    });
+    const materials = new Set<THREE.Material>();
+    importedRouteMesh.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        const list = Array.isArray(object.material) ? object.material : [object.material];
+        list.forEach((material) => materials.add(material));
+      }
+    });
+    materials.forEach((material) => material.dispose());
+  }
+
+  const centerLat = routeCenterLat;
+  const centerLon = routeCenterLon;
+  const cosLat = Math.cos(centerLat * Math.PI / 180);
+  const projected = route.points.map((point) => ({
+    x: (point.lon - centerLon) * 111320 * cosLat,
+    z: -(point.lat - centerLat) * 111320,
+  }));
+  const scale = worldScale;
+  const stride = Math.max(1, Math.ceil(projected.length / 2500));
+  const segmentStarts = new Set(route.segmentStartIndices);
+  const selectedIndices = projected
+    .map((_, index) => index)
+    .filter((index) => index % stride === 0
+      || index === projected.length - 1
+      || segmentStarts.has(index));
+  const routeGroup = new THREE.Group();
+  const routeMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe7d66e, emissive: 0x574718, roughness: 0.75,
+  });
+  const selectedSegments: number[][] = [];
+  let currentSegment: number[] = [];
+  for (const originalIndex of selectedIndices) {
+    if (segmentStarts.has(originalIndex) && currentSegment.length) {
+      selectedSegments.push(currentSegment);
+      currentSegment = [];
+    }
+    currentSegment.push(originalIndex);
+  }
+  if (currentSegment.length) selectedSegments.push(currentSegment);
+
+  for (const indices of selectedSegments) {
+    if (indices.length < 2) continue;
+    const routePoints = indices.map((index) => {
+      const point = projected[index];
+      const x = point.x * scale;
+      const z = point.z * scale;
+      return new THREE.Vector3(x, terrainHeight(x, z) + 0.42, z);
+    });
+    const curve = new THREE.CatmullRomCurve3(routePoints);
+    routeGroup.add(new THREE.Mesh(
+      new THREE.TubeGeometry(curve, Math.max(12, routePoints.length * 2), 0.34, 5, false),
+      routeMaterial,
+    ));
+  }
+  if (routeGroup.children.length) {
+    importedRouteMesh = routeGroup;
+    scene.add(importedRouteMesh);
+  } else {
+    routeMaterial.dispose();
+  }
+}
+
+
+function prepareRouteProgress(route: GPXRoute): void {
+  const stride = Math.max(1, Math.ceil(route.points.length / 1600));
+  const originalSegmentStarts = new Set(route.segmentStartIndices);
+  const selectedIndices = route.points
+    .map((_, index) => index)
+    .filter((index) => index % stride === 0
+      || index === route.points.length - 1
+      || originalSegmentStarts.has(index));
+  const selected = selectedIndices.map((index) => route.points[index]);
+  const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
+  routeWorldPoints = selected.map((point) => new THREE.Vector3(
+    (point.lon - routeCenterLon) * 111320 * cosLat * worldScale,
+    0,
+    -(point.lat - routeCenterLat) * 111320 * worldScale,
+  ));
+  routeWorldSegmentStarts = new Set<number>();
+  routeWorldCumulative = [0];
+  for (let i = 1; i < routeWorldPoints.length; i += 1) {
+    if (originalSegmentStarts.has(selectedIndices[i])) {
+      routeWorldSegmentStarts.add(i);
+      routeWorldCumulative.push(routeWorldCumulative[i - 1]);
+      continue;
+    }
+    const dx = routeWorldPoints[i].x - routeWorldPoints[i - 1].x;
+    const dz = routeWorldPoints[i].z - routeWorldPoints[i - 1].z;
+    routeWorldCumulative.push(routeWorldCumulative[i - 1] + Math.hypot(dx, dz));
+  }
+  routeProgressDistance = 0;
+  routeProgressIndex = 0;
+  routeCompleted = false;
+  routeOffPath = false;
+  routeStatusLabel.textContent = 'DI JALUR';
+  routeProgressLabel.textContent = '0% · menunggu mulai';
+}
+
+function updateRouteProgress(): void {
+  if (!importedRoute || routeWorldPoints.length < 2) {
+    routeProgressLabel.textContent = 'BEBAS';
+    routeStatusLabel.textContent = '';
+    routeOffPath = false;
+    return;
+  }
+  const route = importedRoute;
+  const lastSegment = routeWorldPoints.length - 2;
+  const start = Math.max(0, routeProgressIndex - 2);
+  const end = Math.min(lastSegment, routeProgressIndex + 45);
+  let bestDistanceSq = Infinity;
+  let bestProgress = routeProgressDistance;
+  let bestIndex = routeProgressIndex;
+  const px = player.position.x;
+  const pz = player.position.z;
+
+  for (let i = start; i <= end; i += 1) {
+    // Never project progress onto the artificial gap between GPX segments.
+    if (routeWorldSegmentStarts.has(i + 1)) continue;
+    const a = routeWorldPoints[i];
+    const b = routeWorldPoints[i + 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const lengthSq = dx * dx + dz * dz;
+    const t = lengthSq > 0
+      ? THREE.MathUtils.clamp(((px - a.x) * dx + (pz - a.z) * dz) / lengthSq, 0, 1)
+      : 0;
+    const nearestX = a.x + dx * t;
+    const nearestZ = a.z + dz * t;
+    const distanceSq = (px - nearestX) ** 2 + (pz - nearestZ) ** 2;
+    if (distanceSq < bestDistanceSq) {
+      bestDistanceSq = distanceSq;
+      const segmentLength = Math.sqrt(lengthSq);
+      bestProgress = routeWorldCumulative[i] + segmentLength * t;
+      bestIndex = i;
+    }
+  }
+
+  routeProgressDistance = Math.max(routeProgressDistance, bestProgress);
+  routeProgressIndex = Math.max(routeProgressIndex, bestIndex);
+  const totalWorldDistance = routeWorldCumulative[routeWorldCumulative.length - 1] || 1;
+  const progress = THREE.MathUtils.clamp(routeProgressDistance / totalWorldDistance, 0, 1);
+  const remainingKm = route.distanceKm * (1 - progress);
+  const distanceToRouteMeters = Math.sqrt(bestDistanceSq) / totalWorldDistance * route.distanceKm * 1000;
+  if (!routeOffPath && distanceToRouteMeters > 25) routeOffPath = true;
+  else if (routeOffPath && distanceToRouteMeters < 18) routeOffPath = false;
+  routeStatusLabel.textContent = routeOffPath
+    ? `DI LUAR JALUR · ${Math.round(distanceToRouteMeters)} m`
+    : 'DI JALUR';
+  const endPoint = routeWorldPoints[routeWorldPoints.length - 1];
+  const distanceToFinish = Math.hypot(px - endPoint.x, pz - endPoint.z);
+
+  if (!routeCompleted && progress >= 0.98 && distanceToFinish <= 3.5) {
+    routeCompleted = true;
+    routeProgressDistance = totalWorldDistance;
+  }
+  routeProgressLabel.textContent = routeCompleted
+    ? 'RUTE SELESAI'
+    : `${Math.round(progress * 100)}% · ${remainingKm.toFixed(2)} km tersisa`;
+  if (routeCompleted) routeStatusLabel.textContent = 'FINISH';
+}
+
+gpxInput.addEventListener('change', async () => {
+  const file = gpxInput.files?.[0];
+  if (!file) return;
+  if (file.size > 15 * 1024 * 1024) {
+    gpxStatus.textContent = 'File terlalu besar. Batas ukuran 15 MB.';
+    gpxInput.value = '';
+    return;
+  }
+  try {
+    const route = parseGPX(await file.text());
+    importedRoute = route;
+    routeCenterLat = route.points.reduce((sum, point) => sum + point.lat, 0) / route.points.length;
+    routeCenterLon = route.points.reduce((sum, point) => sum + point.lon, 0) / route.points.length;
+    const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
+    const projected = route.points.map((point) => ({ x: (point.lon - routeCenterLon) * 111320 * cosLat, z: -(point.lat - routeCenterLat) * 111320 }));
+    const extent = projected.reduce((maximum, point) => Math.max(maximum, Math.abs(point.x), Math.abs(point.z)), 1);
+    worldScale = 105 / extent;
+    const firstPoint = route.points[0];
+    const startX = (firstPoint.lon - routeCenterLon) * 111320 * cosLat * worldScale;
+    const startZ = -(firstPoint.lat - routeCenterLat) * 111320 * worldScale;
+    player.position.set(startX, terrainHeight(startX, startZ), startZ);
+    activeDemGrid = null;
+    clearOsmFeatures();
+    showGpxRoute(route);
+    prepareRouteProgress(route);
+    gpxStatus.textContent = `Rute dimuat: ${route.name} · mengambil elevasi DEM…`;
+    try {
+      activeDemGrid = await fetchDemGrid(routeCenterLat, routeCenterLon, worldScale, extent * 1.1);
+      updateTerrainGeometry();
+      refreshGroundObjects();
+      showGpxRoute(route);
+      gpxStatus.textContent = `Rute dimuat: ${route.name} · elevasi DEM aktif`;
+      player.position.y = terrainHeight(player.position.x, player.position.z);
+      try {
+        updateOsmChunks(true);
+        gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM aktif · OSM dimuat bertahap`;
+      } catch (osmError) {
+        gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM aktif · OSM tidak tersedia`;
+      }
+    } catch (demError) {
+      activeDemGrid = null;
+      gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM tidak tersedia, memakai terrain cadangan`;
+      try {
+        updateOsmChunks(true);
+        gpxStatus.textContent = `Rute dimuat: ${route.name} · terrain cadangan · OSM dimuat bertahap`;
+      } catch (osmError) {
+        gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM dan OSM tidak tersedia`;
+      }
+    }
+    gpxStats.innerHTML = `
+      <div><b>${route.distanceKm.toFixed(2)} km</b><span>JARAK</span></div>
+      <div><b>${Math.round(route.ascentM)} m</b><span>NAIK</span></div>
+      <div><b>${Math.round(route.descentM)} m</b><span>TURUN</span></div>
+    `;
+    renderGpxProfile(route);
+  } catch (error) {
+    gpxStatus.textContent = error instanceof Error ? error.message : 'GPX gagal dibaca.';
+    gpxStats.innerHTML = '';
+    gpxProfile.innerHTML = '';
+  }
+});
 
 function start(){active=true;paused=false;startScreen.classList.add('hidden');pauseLayer.classList.add('hidden');hud.classList.remove('hidden');pauseButton.classList.remove('hidden');if(innerWidth<800)touchControls.classList.remove('hidden');}
 function pause(){if(!active)return;paused=true;pauseLayer.classList.remove('hidden');}
@@ -115,30 +748,64 @@ addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 // Touch joystick
 const stick=document.querySelector<HTMLDivElement>('#stick')!,knob=document.querySelector<HTMLDivElement>('#knob')!;
 let pointer:number|null=null;
-function updateStick(e:PointerEvent){const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const max=34,len=Math.hypot(dx,dy);if(len>max){dx=dx/len*max;dy=dy/len*max;}moveX=dx/max;moveY=dy/max;knob.style.transform=`translate(${dx}px,${dy}px)`;}
+function updateStick(e:PointerEvent){const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const max=43,len=Math.hypot(dx,dy);if(len>max){dx=dx/len*max;dy=dy/len*max;}moveX=dx/max;moveY=dy/max;knob.style.transform=`translate(${dx}px,${dy}px)`;}
 stick.addEventListener('pointerdown',e=>{pointer=e.pointerId;stick.setPointerCapture(pointer);updateStick(e);});
 stick.addEventListener('pointermove',e=>{if(pointer===e.pointerId)updateStick(e);});
 function resetStick(){pointer=null;moveX=moveY=0;knob.style.transform='translate(0,0)';}
 stick.addEventListener('pointerup',resetStick);stick.addEventListener('pointercancel',resetStick);
-const runButton=document.querySelector<HTMLButtonElement>('#run-button')!;
-runButton.addEventListener('pointerdown',()=>running=true);runButton.addEventListener('pointerup',()=>running=false);runButton.addEventListener('pointercancel',()=>running=false);
+// Sprint is integrated into the joystick: push it fully forward, like PUBG.
+
 
 function animate(){
   requestAnimationFrame(animate);
   const dt=Math.min(clock.getDelta(),.04);
   if(active&&!paused){
-    let x=moveX,z=moveY;
-    if(keys.has('a')||keys.has('arrowleft'))x-=1;if(keys.has('d')||keys.has('arrowright'))x+=1;
-    if(keys.has('w')||keys.has('arrowup'))z-=1;if(keys.has('s')||keys.has('arrowdown'))z+=1;
-    const len=Math.hypot(x,z);if(len>1){x/=len;z/=len;}
-    const sprint=running||keys.has('shift'),speed=sprint?8.2:4.4;
-    if(len>.05){player.position.x+=x*speed*dt;player.position.z+=z*speed*dt;player.rotation.y=Math.atan2(x,z);walkTime+=dt*(sprint?13:8);legL.rotation.x=Math.sin(walkTime)*.65;legR.rotation.x=-Math.sin(walkTime)*.65;}
+    let inputX=moveX,inputY=moveY;
+    if(keys.has('a')||keys.has('arrowleft'))inputX-=1;if(keys.has('d')||keys.has('arrowright'))inputX+=1;
+    if(keys.has('w')||keys.has('arrowup'))inputY-=1;if(keys.has('s')||keys.has('arrowdown'))inputY+=1;
+    const len=Math.hypot(inputX,inputY);if(len>1){inputX/=len;inputY/=len;}
+    // Joystick directions are relative to the camera: up always means forward on screen.
+    const x=inputX*Math.cos(cameraYaw)+inputY*Math.sin(cameraYaw);
+    const z=-inputX*Math.sin(cameraYaw)+inputY*Math.cos(cameraYaw);
+    const gear = gearStats();
+    stamina = Math.min(stamina, gear.maxStamina);
+    const joystickMagnitude = Math.hypot(moveX, moveY);
+    const joystickSprint = pointer !== null && joystickMagnitude > 0.88 && moveY < -0.25;
+    const sprintRequested = joystickSprint || keys.has('shift');
+    const canSprint = sprintRequested && stamina > 1;
+    const sprint = canSprint;
+    const speed = (sprint ? 8.2 : 4.4) * gear.speed * (stamina < 12 ? .78 : 1);
+    const moving = len > .05;
+    if (canSprint && moving) stamina = Math.max(0, stamina - gear.drain * dt);
+    else stamina = Math.min(gear.maxStamina, stamina + gear.recovery * dt * (moving ? .55 : 1));
+    const staminaPercent = stamina / gear.maxStamina * 100;
+    staminaFill.style.width = `${staminaPercent.toFixed(0)}%`;
+    staminaValue.textContent = `${Math.round(stamina)} / ${gear.maxStamina}`;
+    updateEnvironment(dt);
+
+    if(len>.05){
+      player.position.x+=x*speed*dt;
+      player.position.z+=z*speed*dt;
+      player.rotation.y=Math.atan2(-x,-z);
+      walkTime+=dt*(sprint?13:8);
+      legL.rotation.x=Math.sin(walkTime)*.65;
+      legR.rotation.x=-Math.sin(walkTime)*.65;
+      // Re-center behind the travel direction automatically after a short manual-look window.
+      if (Date.now() > cameraManualUntil) {
+        const targetYaw = player.rotation.y;
+        const yawDelta = Math.atan2(Math.sin(targetYaw-cameraYaw), Math.cos(targetYaw-cameraYaw));
+        cameraYaw += yawDelta * (1 - Math.exp(-3.8*dt));
+      }
+    }
     player.position.x=THREE.MathUtils.clamp(player.position.x,-105,105);player.position.z=THREE.MathUtils.clamp(player.position.z,-105,105);
+    updateOsmChunks();
     player.position.y=terrainHeight(player.position.x,player.position.z);
+    updateRouteProgress();
     cameraTarget.set(player.position.x,player.position.y+1.35,player.position.z);
-    cameraDesired.set(player.position.x,player.position.y+5.2,player.position.z+9.5);
+    const horizontalDistance = Math.cos(cameraPitch) * cameraDistance;
+    cameraDesired.set(player.position.x + Math.sin(cameraYaw) * horizontalDistance, player.position.y + 1.35 + Math.sin(cameraPitch) * cameraDistance, player.position.z + Math.cos(cameraYaw) * horizontalDistance);
     camera.position.lerp(cameraDesired,1-Math.exp(-4*dt));camera.lookAt(cameraTarget);
-    elevationLabel.textContent=`${Math.round(1240+player.position.y*18)} m`;
+    elevationLabel.textContent=activeDemGrid?`${Math.round(sampleDemElevation(activeDemGrid,player.position.x,player.position.z))} m`:`${Math.round(1240+player.position.y*18)} m`;
   }
   renderer.render(scene,camera);
 }

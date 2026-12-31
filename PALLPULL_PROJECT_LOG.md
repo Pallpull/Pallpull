@@ -8,7 +8,7 @@
 
 ## Confirmed technology direction
 - Three.js: 3D rendering
-- TypeScript: recommended/selected implementation language
+- TypeScript: implementation language
 - Node.js: backend foundation
 - WebSocket: future multiplayer communication
 - OpenStreetMap: geographic feature data
@@ -16,21 +16,20 @@
 - Dynamic chunk loading and LOD: performance strategy
 
 ## Roadmap
-1. Stage 1: playable 3D foundation, third-person camera, character selection (2 male, 2 female), keyboard/touch controls, graphics settings, responsive browser support.
-2. Stage 2: GPX import, route profile/statistics, automatic DEM acquisition, OSM integration, terrain alignment.
-3. Stage 3: stamina, gear/logistics, dynamic weather, Asia/Jakarta day-night cycle.
-4. Stage 4: multiplayer, shared sessions, player synchronization.
+1. Stage 1: playable 3D foundation, third-person camera, character selection, keyboard/touch controls, graphics settings, responsive browser support.
+2. Stage 2: GPX import, route profile/statistics, DEM, OSM, terrain alignment.
+3. Stage 3: stamina, equipment/logistics, dynamic weather, Asia/Jakarta day-night cycle.
+4. Stage 4: multiplayer and shared sessions.
 
-## Current starter build
-- Version: 0.1.0
-- Includes: procedural low-poly mountain scene, trees/rocks/trail, third-person character, keyboard movement, mobile joystick, sprint, pause menu, character color selection, graphics pixel-ratio setting.
-- Not yet implemented: real DEM, OSM, GPX, server, WebSocket multiplayer, real character models/animations, persistent world, weather simulation.
-- Important: current terrain is procedural placeholder geometry, not geographically accurate.
+## Implemented systems
+- Low-poly 3D environment, character, keyboard controls, mobile joystick, sprint, pause, character selection, and graphics settings.
+- GPX import, route statistics/profile, DEM elevation sampling, and OSM features with player-centred chunk loading.
+- Stamina, equipment-load presets, simulated weather, and simulated WIB day/night cycle.
+- Camera orbit controls: drag the game canvas on touch devices or with the mouse; mouse wheel zooms. Camera pitch and distance are clamped.
 
-## Next development tasks
-- Run `npm install` and `npm run dev`.
-- Test desktop and Android browser controls.
-- Improve terrain generation and collision/ground sampling.
-- Replace placeholder character with four distinct character models.
-- Add automated build checks and repository documentation.
-- Keep this file updated after each milestone.
+## Known limitations
+- GPX terrain uses a simplified DEM grid and visual vertical scaling; small cliffs and gullies are not represented reliably.
+- OSM depends on public Overpass services and may be delayed or throttled. Chunk boundaries can clip or duplicate features.
+- Weather is simulated, not live weather. Equipment presets are simplified; hydration, food, item slots, and shelter are not implemented.
+- Camera controls, gameplay mechanics, and Android performance still require hands-on browser testing.
+- Multiplayer, persistent world/cache, detailed character models/animations, and production terrain LOD remain future work.

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="PALLPULL Demo" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>Demo GPX Dua Segmen</name></metadata>
+  <trk>
+    <name>Uji Segmen Terpisah</name>
+    <trkseg>
+      <trkpt lat="-7.550000" lon="110.820000"><ele>520</ele></trkpt>
+      <trkpt lat="-7.550300" lon="110.820300"><ele>524</ele></trkpt>
+      <trkpt lat="-7.550600" lon="110.820600"><ele>530</ele></trkpt>
+      <trkpt lat="-7.550900" lon="110.820900"><ele>526</ele></trkpt>
+    </trkseg>
+    <trkseg>
+      <trkpt lat="-7.553000" lon="110.823000"><ele>540</ele></trkpt>
+      <trkpt lat="-7.553300" lon="110.823300"><ele>548</ele></trkpt>
+      <trkpt lat="-7.553600" lon="110.823600"><ele>552</ele></trkpt>
+      <trkpt lat="-7.553900" lon="110.823900"><ele>545</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>
