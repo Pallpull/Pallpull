@@ -145,19 +145,6 @@ function renderGpxProfile(route: GPXRoute): void {
   gpxProfile.innerHTML = `<svg viewBox="0 0 300 60" role="img" aria-label="Profil elevasi GPX"><polyline points="${points}" fill="none" stroke="#c0df8c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><small>${Math.round(min)} m — ${Math.round(route.maxElevationM)} m</small>`;
 }
 
-function clearOsmFeatures(): void {
-  if (!osmGroup) return;
-  scene.remove(osmGroup);
-  osmGroup.traverse((object) => {
-    if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
-      object.geometry.dispose();
-      const materials = Array.isArray(object.material) ? object.material : [object.material];
-      materials.forEach((material) => material.dispose());
-    }
-  });
-  osmGroup = null;
-}
-
 const OSM_CHUNK_SIZE = 32;
 const OSM_KEEP_RADIUS = 2;
 const osmChunkCache = new Map<string, import('./osm').OsmWay[]>();
