@@ -12,6 +12,7 @@ const pauseLayer = document.querySelector<HTMLDivElement>('#pause')!;
 const touchControls = document.querySelector<HTMLDivElement>('#touch-controls')!;
 const pauseButton = document.querySelector<HTMLButtonElement>('#pause-button')!;
 const elevationLabel = document.querySelector<HTMLElement>('#elevation')!;
+const routeProgressLabel = document.querySelector<HTMLElement>('#route-progress')!;
 const staminaFill = document.querySelector<HTMLElement>('#stamina-fill')!;
 const staminaValue = document.querySelector<HTMLElement>('#stamina-value')!;
 const weatherLabel = document.querySelector<HTMLElement>('#weather-label')!;
@@ -284,6 +285,11 @@ const gpxStats = document.querySelector<HTMLElement>('#gpx-stats')!;
 const gpxProfile = document.querySelector<HTMLElement>('#gpx-profile')!;
 let importedRoute: GPXRoute | null = null;
 let importedRouteMesh: THREE.Mesh | null = null;
+let routeWorldPoints: THREE.Vector3[] = [];
+let routeWorldCumulative: number[] = [];
+let routeProgressDistance = 0;
+let routeProgressIndex = 0;
+let routeCompleted = false;
 
 function renderGpxProfile(route: GPXRoute): void {
   if (route.minElevationM === null || route.maxElevationM === null) {
@@ -482,6 +488,81 @@ function showGpxRoute(route: GPXRoute): void {
   }
 }
 
+
+function prepareRouteProgress(route: GPXRoute): void {
+  const stride = Math.max(1, Math.ceil(route.points.length / 1600));
+  const selected = route.points.filter((_, index) =>
+    index % stride === 0 || index === route.points.length - 1,
+  );
+  const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
+  routeWorldPoints = selected.map((point) => new THREE.Vector3(
+    (point.lon - routeCenterLon) * 111320 * cosLat * worldScale,
+    0,
+    -(point.lat - routeCenterLat) * 111320 * worldScale,
+  ));
+  routeWorldCumulative = [0];
+  for (let i = 1; i < routeWorldPoints.length; i += 1) {
+    const dx = routeWorldPoints[i].x - routeWorldPoints[i - 1].x;
+    const dz = routeWorldPoints[i].z - routeWorldPoints[i - 1].z;
+    routeWorldCumulative.push(routeWorldCumulative[i - 1] + Math.hypot(dx, dz));
+  }
+  routeProgressDistance = 0;
+  routeProgressIndex = 0;
+  routeCompleted = false;
+  routeProgressLabel.textContent = '0% · menunggu mulai';
+}
+
+function updateRouteProgress(): void {
+  if (!importedRoute || routeWorldPoints.length < 2) {
+    routeProgressLabel.textContent = 'BEBAS';
+    return;
+  }
+  const lastSegment = routeWorldPoints.length - 2;
+  const start = Math.max(0, routeProgressIndex - 2);
+  const end = Math.min(lastSegment, routeProgressIndex + 45);
+  let bestDistanceSq = Infinity;
+  let bestProgress = routeProgressDistance;
+  let bestIndex = routeProgressIndex;
+  const px = player.position.x;
+  const pz = player.position.z;
+
+  for (let i = start; i <= end; i += 1) {
+    const a = routeWorldPoints[i];
+    const b = routeWorldPoints[i + 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const lengthSq = dx * dx + dz * dz;
+    const t = lengthSq > 0
+      ? THREE.MathUtils.clamp(((px - a.x) * dx + (pz - a.z) * dz) / lengthSq, 0, 1)
+      : 0;
+    const nearestX = a.x + dx * t;
+    const nearestZ = a.z + dz * t;
+    const distanceSq = (px - nearestX) ** 2 + (pz - nearestZ) ** 2;
+    if (distanceSq < bestDistanceSq) {
+      bestDistanceSq = distanceSq;
+      const segmentLength = Math.sqrt(lengthSq);
+      bestProgress = routeWorldCumulative[i] + segmentLength * t;
+      bestIndex = i;
+    }
+  }
+
+  routeProgressDistance = Math.max(routeProgressDistance, bestProgress);
+  routeProgressIndex = Math.max(routeProgressIndex, bestIndex);
+  const totalWorldDistance = routeWorldCumulative[routeWorldCumulative.length - 1] || 1;
+  const progress = THREE.MathUtils.clamp(routeProgressDistance / totalWorldDistance, 0, 1);
+  const remainingKm = route.distanceKm * (1 - progress);
+  const endPoint = routeWorldPoints[routeWorldPoints.length - 1];
+  const distanceToFinish = Math.hypot(px - endPoint.x, pz - endPoint.z);
+
+  if (!routeCompleted && progress >= 0.98 && distanceToFinish <= 3.5) {
+    routeCompleted = true;
+    routeProgressDistance = totalWorldDistance;
+  }
+  routeProgressLabel.textContent = routeCompleted
+    ? 'RUTE SELESAI'
+    : `${Math.round(progress * 100)}% · ${remainingKm.toFixed(2)} km tersisa`;
+}
+
 gpxInput.addEventListener('change', async () => {
   const file = gpxInput.files?.[0];
   if (!file) return;
@@ -506,6 +587,7 @@ gpxInput.addEventListener('change', async () => {
     activeDemGrid = null;
     clearOsmFeatures();
     showGpxRoute(route);
+    prepareRouteProgress(route);
     gpxStatus.textContent = `Rute dimuat: ${route.name} · mengambil elevasi DEM…`;
     try {
       activeDemGrid = await fetchDemGrid(routeCenterLat, routeCenterLon, worldScale, extent * 1.1);
@@ -605,6 +687,7 @@ function animate(){
     player.position.x=THREE.MathUtils.clamp(player.position.x,-105,105);player.position.z=THREE.MathUtils.clamp(player.position.z,-105,105);
     updateOsmChunks();
     player.position.y=terrainHeight(player.position.x,player.position.z);
+    updateRouteProgress();
     cameraTarget.set(player.position.x,player.position.y+1.35,player.position.z);
     const horizontalDistance = Math.cos(cameraPitch) * cameraDistance;
     cameraDesired.set(player.position.x + Math.sin(cameraYaw) * horizontalDistance, player.position.y + 1.35 + Math.sin(cameraPitch) * cameraDistance, player.position.z + Math.cos(cameraYaw) * horizontalDistance);
