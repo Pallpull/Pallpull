@@ -291,6 +291,7 @@ const gpxProfile = document.querySelector<HTMLElement>('#gpx-profile')!;
 const gpxImagery = document.querySelector<HTMLElement>('#gpx-imagery')!;
 let imagerySearchGeneration = 0;
 let importedRoute: GPXRoute | null = null;
+let routeLoadGeneration = 0;
 let importedRouteMesh: THREE.Group | null = null;
 let routeWorldPoints: THREE.Vector3[] = [];
 let routeWorldCumulative: number[] = [];
@@ -1006,6 +1007,7 @@ function updateRouteProgress(): void {
 gpxInput.addEventListener('change', async () => {
   const file = gpxInput.files?.[0];
   if (!file) return;
+  const loadGeneration = ++routeLoadGeneration;
   const currentImagerySearch = ++imagerySearchGeneration;
   gpxImagery.replaceChildren();
   if (file.size > 15 * 1024 * 1024) {
@@ -1025,8 +1027,9 @@ gpxInput.addEventListener('change', async () => {
     const firstPoint = route.points[0];
     const startX = (firstPoint.lon - routeCenterLon) * 111320 * cosLat * worldScale;
     const startZ = -(firstPoint.lat - routeCenterLat) * 111320 * worldScale;
-    player.position.set(startX, terrainHeight(startX, startZ), startZ);
+    // Clear the previous route's elevation before positioning this route.
     activeDemGrid = null;
+    player.position.set(startX, terrainHeight(startX, startZ), startZ);
     clearOsmFeatures();
     clearMapillaryFeatureMarkers();
     prepareOsmRoutePrefetch(route);
@@ -1034,7 +1037,9 @@ gpxInput.addEventListener('change', async () => {
     prepareRouteProgress(route);
     gpxStatus.textContent = `Rute dimuat: ${route.name} · mengambil elevasi DEM…`;
     try {
-      activeDemGrid = await fetchDemGrid(routeCenterLat, routeCenterLon, worldScale, extent * 1.1);
+      const demGrid = await fetchDemGrid(routeCenterLat, routeCenterLon, worldScale, extent * 1.1);
+      if (loadGeneration !== routeLoadGeneration) return;
+      activeDemGrid = demGrid;
       updateTerrainGeometry();
       refreshGroundObjects();
       showGpxRoute(route);
@@ -1047,7 +1052,11 @@ gpxInput.addEventListener('change', async () => {
         gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM aktif · OSM tidak tersedia`;
       }
     } catch (demError) {
+      if (loadGeneration !== routeLoadGeneration) return;
       activeDemGrid = null;
+      player.position.y = terrainHeight(player.position.x, player.position.z);
+      updateTerrainGeometry();
+      refreshGroundObjects();
       gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM tidak tersedia, memakai terrain cadangan`;
       try {
         updateOsmChunks(true);
