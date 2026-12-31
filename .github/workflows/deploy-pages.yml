@@ -3,6 +3,7 @@ name: Deploy PALLPULL to GitHub Pages
 on:
   push:
     branches:
+      - main
       - feature/gpx-import-stage-2
   workflow_dispatch:
 
