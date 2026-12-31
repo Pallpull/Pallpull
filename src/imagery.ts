@@ -281,8 +281,6 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
   const features: RouteMapFeature[] = [];
   const seenFeatures = new Set<string>();
   let queriedLocations = 0;
-
-  let queriedLocations = 0;
   const requests: (() => Promise<void>)[] = [];
 
   for (const point of samples) {
