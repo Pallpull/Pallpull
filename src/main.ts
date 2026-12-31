@@ -521,11 +521,57 @@ function showGpxRoute(route: GPXRoute): void {
       routeMaterial,
     ));
   }
+  // Visible route checkpoints make long imported trails easier to follow.
+  const checkpointMaterial = new THREE.MeshStandardMaterial({
+    color: 0xb9e879, emissive: 0x526f24, emissiveIntensity: 0.75, roughness: 0.55,
+  });
+  const checkpointRingMaterial = new THREE.MeshStandardMaterial({
+    color: 0xd9f3a1, emissive: 0x6a8b32, emissiveIntensity: 0.55, roughness: 0.45,
+  });
+  const finishMaterial = new THREE.MeshStandardMaterial({
+    color: 0xf0a45b, emissive: 0x8a3c17, emissiveIntensity: 0.8, roughness: 0.5,
+  });
+  const checkpointSpacing = Math.max(500, (route.distanceKm * 1000) / 30);
+  const segmentStartSet = new Set(route.segmentStartIndices);
+  let routeMeters = 0;
+  let nextCheckpoint = checkpointSpacing;
+  for (let i = 0; i < projected.length; i += 1) {
+    if (i > 0 && !segmentStartSet.has(i)) {
+      routeMeters += Math.hypot(projected[i].x - projected[i - 1].x, projected[i].z - projected[i - 1].z);
+    }
+    if (routeMeters >= nextCheckpoint && i < projected.length - 1) {
+      const x = projected[i].x * scale;
+      const z = projected[i].z * scale;
+      const y = terrainHeight(x, z);
+      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.12, 2.1, 6), checkpointMaterial);
+      beacon.position.set(x, y + 1.05, z);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.09, 6, 16), checkpointRingMaterial);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(x, y + 0.18, z);
+      routeGroup.add(beacon, ring);
+      nextCheckpoint += checkpointSpacing;
+    }
+  }
+  const finishPoint = projected[projected.length - 1];
+  if (finishPoint) {
+    const x = finishPoint.x * scale;
+    const z = finishPoint.z * scale;
+    const y = terrainHeight(x, z);
+    const finish = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.18, 3.2, 6), finishMaterial);
+    finish.position.set(x, y + 1.6, z);
+    const finishRing = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.13, 7, 18), finishMaterial);
+    finishRing.rotation.x = Math.PI / 2;
+    finishRing.position.set(x, y + 0.2, z);
+    routeGroup.add(finish, finishRing);
+  }
   if (routeGroup.children.length) {
     importedRouteMesh = routeGroup;
     scene.add(importedRouteMesh);
   } else {
     routeMaterial.dispose();
+    checkpointMaterial.dispose();
+    checkpointRingMaterial.dispose();
+    finishMaterial.dispose();
   }
 }
 
