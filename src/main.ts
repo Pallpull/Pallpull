@@ -643,15 +643,16 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
         for (let i = 0; i < points.length - 1; i += 1) {
           addTerrainAlignedSegments(points[i], points[i + 1], 0.85, 0.55, concreteMaterial, 0.42);
         }
-      } else if (tags.barrier === 'fence' || tags.barrier === 'guard_rail' || tags.barrier === 'handrail') {
+      } else if (tags.barrier === 'fence' || tags.barrier === 'guard_rail' || tags.barrier === 'handrail' || tags.barrier === 'rope') {
         for (let i = 0; i < points.length - 1; i += 1) {
           const a = points[i], b = points[i + 1];
           const length = Math.hypot(b.x - a.x, b.z - a.z);
           const count = Math.max(1, Math.ceil(length / 3));
           for (let j = 0; j <= count; j += 1) {
             const t = j / count, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
-            const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.15, 0.11), new THREE.MeshStandardMaterial({ color: 0x62594b, roughness: 0.9 }));
-            post.position.set(x, terrainHeight(x, z) + 0.58, z);
+            const postHeight = tags.barrier === 'rope' ? 0.78 : 1.15;
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, postHeight, 0.11), timberMaterial);
+            post.position.set(x, terrainHeight(x, z) + postHeight / 2, z);
             group.add(post);
           }
         }
