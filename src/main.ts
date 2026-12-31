@@ -683,14 +683,14 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       way.geometry[0].lat === way.geometry[way.geometry.length - 1].lat &&
       way.geometry[0].lon === way.geometry[way.geometry.length - 1].lon;
     const points = way.geometry.map(toWorld);
-    const isWater = Boolean(tags.waterway) || tags.natural === 'water';
+    const isWater = Boolean(tags.waterway) || tags.natural === 'water' || tags.water === 'lake';
     const isPath = Boolean(tags.highway);
     const isGreen = tags.natural === 'wood' || tags.natural === 'scrub' ||
       tags.natural === 'heath' || tags.landuse === 'forest' ||
       tags.landuse === 'grass' || tags.landuse === 'meadow' || tags.landuse === 'orchard';
     const isBuilding = Boolean(tags.building);
     const isBarrierLine = ['fence', 'wall', 'handrail', 'guard_rail', 'retaining_wall', 'chain', 'cable_barrier', 'barrier_board', 'hedge', 'ditch', 'jersey_barrier', 'log', 'rope', 'gate', 'lift_gate', 'swing_gate', 'bar', 'entrance', 'cycle_barrier', 'motorcycle_barrier', 'cattle_grid'].includes(tags.barrier ?? '');
-    if (isClosed && (isGreen || isBuilding)) {
+    if (isClosed && (isGreen || isBuilding || isWater)) {
       const shape = new THREE.Shape();
       shape.moveTo(points[0].x, -points[0].z);
       for (let i = 1; i < points.length; i += 1) shape.lineTo(points[i].x, -points[i].z);
@@ -699,7 +699,7 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       geometry.rotateX(-Math.PI / 2);
       const averageY = points.reduce((sum, point) => sum + terrainHeight(point.x, point.z), 0) / points.length;
       const material = new THREE.MeshStandardMaterial({
-        color: isBuilding ? 0x8b8272 : tags.natural === 'wood' || tags.landuse === 'forest' ? 0x35583e : 0x617b4c,
+        color: isWater ? 0x4b9fb7 : isBuilding ? 0x8b8272 : tags.natural === 'wood' || tags.landuse === 'forest' ? 0x35583e : 0x617b4c,
         roughness: 1, transparent: true, opacity: isBuilding ? 0.9 : 0.62, side: THREE.DoubleSide,
       });
       const mesh = new THREE.Mesh(geometry, material);
