@@ -14,3 +14,11 @@ export function calculateOsmChunkSizeWorld(routeDistanceKm: number, worldUnitsPe
   );
   return targetMeters * worldUnitsPerMeter;
 }
+
+/** Shared local-projection longitude factor, bounded near the poles. */
+export function longitudeScaleFactor(latitude: number): number {
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+    throw new Error('Lintang proyeksi tidak valid.');
+  }
+  return Math.max(0.01, Math.cos(latitude * Math.PI / 180));
+}
