@@ -3,8 +3,10 @@ import type { GPXPoint } from './gpx';
 export interface RouteImageryResult {
   configured: boolean;
   queriedLocations: number;
-  photosFound: number;
-  provider: 'kartaview';
+  kartaviewPhotos: number;
+  mapillaryImages: number;
+  queriedLocations: number;
+  provider: 'kartaview' | 'mapillary';
 }
 
 interface ProviderResponse {
@@ -68,11 +70,12 @@ function countPhotoRecords(value: unknown): number {
 export async function fetchRouteImagery(points: GPXPoint[]): Promise<RouteImageryResult> {
   const baseUrl = await getApiBaseUrl();
   if (!baseUrl || points.length < 2) {
-    return { configured: false, queriedLocations: 0, photosFound: 0, provider: 'kartaview' };
+    return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0, provider: 'kartaview' };
   }
 
-  const samples = sampleRoute(points, 600, 24);
-  let photosFound = 0;
+  const samples = sampleRoute(points, 1000, 12);
+  let kartaviewPhotos = 0;
+  let mapillaryImages = 0;
   let queriedLocations = 0;
 
   // Keep provider load modest: at most 24 locations, requested sequentially.
@@ -86,11 +89,34 @@ export async function fetchRouteImagery(points: GPXPoint[]): Promise<RouteImager
       if (!response.ok) continue;
       const result = await response.json() as ProviderResponse;
       queriedLocations += 1;
-      photosFound += countPhotoRecords(result.data);
+      kartaviewPhotos += countPhotoRecords(result.data);
     } catch {
       // One unavailable location must not stop the remaining route lookups.
     }
   }
 
-  return { configured: true, queriedLocations, photosFound, provider: 'kartaview' };
+  // Query Mapillary with small bounding boxes; its token remains server-side.
+  for (const point of samples) {
+    const halfLat = 0.004;
+    const halfLon = 0.004 / Math.max(0.2, Math.cos(point.lat * Math.PI / 180));
+    const bbox = [
+      point.lon - halfLon,
+      point.lat - halfLat,
+      point.lon + halfLon,
+      point.lat + halfLat,
+    ].join(',');
+    const url = new URL('/api/mapillary/images', baseUrl);
+    url.searchParams.set('bbox', bbox);
+    try {
+      const response = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (!response.ok) continue;
+      const result = await response.json() as ProviderResponse;
+      queriedLocations += 1;
+      mapillaryImages += countPhotoRecords(result.data);
+    } catch {
+      // Keep KartaView results if Mapillary is unavailable.
+    }
+  }
+
+  return { configured: true, queriedLocations, kartaviewPhotos, mapillaryImages, provider: 'kartaview' };
 }
