@@ -503,6 +503,7 @@ function animate(){
     const len=Math.hypot(x,z);if(len>1){x/=len;z/=len;}
     const sprint=running||keys.has('shift'),speed=sprint?8.2:4.4;
     const gear = gearStats();
+    stamina = Math.min(stamina, gear.maxStamina);
     const sprintRequested = running || keys.has('shift');
     const canSprint = sprintRequested && stamina > 1;
     const sprint = canSprint;
