@@ -22,6 +22,9 @@
         <div class="stats">
           <div class="stat"><span>MODE</span><b>EXPLORATION</b></div>
           <div class="stat"><span>ELEVASI</span><b id="elevation">1.240 m</b></div>
+          <div class="stat"><span>STAMINA</span><b id="stamina-value">100 / 100</b><div class="meter"><i id="stamina-fill"></i></div></div>
+          <div class="stat"><span>CUACA</span><b id="weather-label">CERAH</b></div>
+          <div class="stat"><span>WAKTU WIB</span><b id="time-label">06:00</b></div>
         </div>
         <div class="hint" id="hint">WASD / tombol arah untuk bergerak · Shift untuk berlari</div>
       </div>
@@ -36,6 +39,12 @@
             <option value="1">Bima — Hiker</option>
             <option value="2">Naya — Trail Runner</option>
             <option value="3">Sari — Hiker</option>
+          </select>
+          <label for="gear">BEBAN PERLENGKAPAN</label>
+          <select id="gear">
+            <option value="light">Ringan — gerak lebih cepat, stamina lebih sedikit</option>
+            <option value="standard" selected>Standar — seimbang</option>
+            <option value="heavy">Berat — kapasitas stamina besar, gerak lebih lambat</option>
           </select>
           <label for="quality">KUALITAS GRAFIS</label>
           <select id="quality">
@@ -52,7 +61,7 @@
             <small>Terrain memakai DEM Copernicus GLO-90 melalui Open-Meteo. Data ini cocok untuk bentuk pegunungan umum, bukan detail tebing kecil. Fitur OSM dasar (jalur, aliran air, area hijau, dan bangunan) dimuat bertahap di sekitar pemain. Chunk yang pernah dimuat disimpan sementara selama sesi.</small>
           </div>
           <button id="play">MULAI MENJELAJAH</button>
-          <small>Prototype Tahap 1 · Build 0.1.0</small>
+          <small>Prototype Tahap 3 · Build 0.2.0</small>
         </div>
       </div>
       <div id="touch-controls" class="touch-controls hidden">
