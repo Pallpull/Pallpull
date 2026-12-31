@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assembleRings, assembleRelationAreas, collectRelationMemberWayIds } from '../src/osm.ts';
+import { assembleRings, assembleRelationAreas, collectRelationMemberWayIds, getOsmCacheEntry, setOsmCacheEntry } from '../src/osm.ts';
 import type { OsmPoint } from '../src/osm.ts';
 
 const p = (lat: number, lon: number): OsmPoint => ({ lat, lon });
@@ -67,4 +67,15 @@ test('discards rings containing invalid geographic coordinates', () => {
     [p(0, 0), p(0, 1), p(1, 1), p(0, 0)],
   ]);
   assert.equal(rings.length, 1);
+});
+
+test('bounds OSM chunk cache and refreshes recently accessed entries', () => {
+  const cache = new Map();
+  const empty = { ways: [], nodes: [], areas: [] };
+  setOsmCacheEntry(cache, 'a', empty, 2);
+  setOsmCacheEntry(cache, 'b', empty, 2);
+  assert.equal(getOsmCacheEntry(cache, 'a'), empty);
+  setOsmCacheEntry(cache, 'c', empty, 2);
+  assert.deepEqual([...cache.keys()], ['a', 'c']);
+  assert.equal(cache.has('b'), false);
 });
