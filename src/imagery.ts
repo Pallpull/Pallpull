@@ -65,18 +65,24 @@ function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number,
   return samples;
 }
 
-function countPhotoRecords(value: unknown): number {
-  if (Array.isArray(value)) return value.length;
+function addUniquePhotoRecords(value: unknown, seenIds: Set<string>): number {
+  if (Array.isArray(value)) {
+    return value.reduce((added, item) => added + addUniquePhotoRecords(item, seenIds), 0);
+  }
   if (!value || typeof value !== 'object') return 0;
   const record = value as Record<string, unknown>;
-  for (const key of ['result', 'results', 'photos', 'photo', 'items']) {
-    if (Array.isArray(record[key])) return (record[key] as unknown[]).length;
+  const id = record.id;
+  if (typeof id === 'string' || typeof id === 'number') {
+    const key = String(id);
+    if (seenIds.has(key)) return 0;
+    seenIds.add(key);
+    return 1;
   }
-  for (const key of ['data', 'result', 'response']) {
-    const count = countPhotoRecords(record[key]);
-    if (count > 0) return count;
+  let added = 0;
+  for (const key of ['data', 'result', 'results', 'photos', 'photo', 'items', 'response']) {
+    if (record[key] !== undefined) added += addUniquePhotoRecords(record[key], seenIds);
   }
-  return 0;
+  return added;
 }
 
 /** Queries public KartaView imagery around a bounded sample of the imported GPX route. */
@@ -89,6 +95,8 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
   const samples = sampleRoute(points, 1000, 12, segmentStartIndices);
   let kartaviewPhotos = 0;
   let mapillaryImages = 0;
+  const kartaviewPhotoIds = new Set<string>();
+  const mapillaryImageIds = new Set<string>();
   let queriedLocations = 0;
 
   // Keep provider load modest: at most 24 locations, requested sequentially.
@@ -102,7 +110,7 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
       if (!response.ok) continue;
       const result = await response.json() as ProviderResponse;
       queriedLocations += 1;
-      kartaviewPhotos += countPhotoRecords(result.data);
+      kartaviewPhotos += addUniquePhotoRecords(result.data, kartaviewPhotoIds);
     } catch {
       // One unavailable location must not stop the remaining route lookups.
     }
@@ -125,7 +133,7 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
       if (!response.ok) continue;
       const result = await response.json() as ProviderResponse;
       queriedLocations += 1;
-      mapillaryImages += countPhotoRecords(result.data);
+      mapillaryImages += addUniquePhotoRecords(result.data, mapillaryImageIds);
     } catch {
       // Keep KartaView results if Mapillary is unavailable.
     }
