@@ -220,6 +220,9 @@ const skinMat=new THREE.MeshStandardMaterial({color:0xc98f6c,roughness:1});
 const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.34,.62,4,7),bodyMat);torso.position.y=1.25;torso.castShadow=true;player.add(torso);
 const head=new THREE.Mesh(new THREE.SphereGeometry(.27,8,6),skinMat);head.position.y=1.95;head.castShadow=true;player.add(head);
 const pack=new THREE.Mesh(new THREE.BoxGeometry(.48,.65,.22),darkMat);pack.position.set(0,1.35,.32);player.add(pack);
+// Bright chest marker makes the character's forward direction readable.
+const directionMarker=new THREE.Mesh(new THREE.ConeGeometry(.13,.3,3),new THREE.MeshStandardMaterial({color:0xd7f58a,emissive:0x526b20,emissiveIntensity:.35,flatShading:true}));
+directionMarker.rotation.x=-Math.PI/2;directionMarker.position.set(0,1.48,-.39);player.add(directionMarker);
 const legL=new THREE.Mesh(new THREE.CapsuleGeometry(.13,.48,3,6),darkMat),legR=legL.clone();
 legL.position.set(-.18,.48,0);legR.position.set(.18,.48,0);player.add(legL,legR);
 player.position.set(0,terrainHeight(0,20),20);
@@ -652,7 +655,7 @@ addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 // Touch joystick
 const stick=document.querySelector<HTMLDivElement>('#stick')!,knob=document.querySelector<HTMLDivElement>('#knob')!;
 let pointer:number|null=null;
-function updateStick(e:PointerEvent){const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const max=34,len=Math.hypot(dx,dy);if(len>max){dx=dx/len*max;dy=dy/len*max;}moveX=dx/max;moveY=dy/max;knob.style.transform=`translate(${dx}px,${dy}px)`;}
+function updateStick(e:PointerEvent){const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const max=43,len=Math.hypot(dx,dy);if(len>max){dx=dx/len*max;dy=dy/len*max;}moveX=dx/max;moveY=dy/max;knob.style.transform=`translate(${dx}px,${dy}px)`;}
 stick.addEventListener('pointerdown',e=>{pointer=e.pointerId;stick.setPointerCapture(pointer);updateStick(e);});
 stick.addEventListener('pointermove',e=>{if(pointer===e.pointerId)updateStick(e);});
 function resetStick(){pointer=null;moveX=moveY=0;knob.style.transform='translate(0,0)';}
@@ -664,10 +667,13 @@ function animate(){
   requestAnimationFrame(animate);
   const dt=Math.min(clock.getDelta(),.04);
   if(active&&!paused){
-    let x=moveX,z=moveY;
-    if(keys.has('a')||keys.has('arrowleft'))x-=1;if(keys.has('d')||keys.has('arrowright'))x+=1;
-    if(keys.has('w')||keys.has('arrowup'))z-=1;if(keys.has('s')||keys.has('arrowdown'))z+=1;
-    const len=Math.hypot(x,z);if(len>1){x/=len;z/=len;}
+    let inputX=moveX,inputY=moveY;
+    if(keys.has('a')||keys.has('arrowleft'))inputX-=1;if(keys.has('d')||keys.has('arrowright'))inputX+=1;
+    if(keys.has('w')||keys.has('arrowup'))inputY-=1;if(keys.has('s')||keys.has('arrowdown'))inputY+=1;
+    const len=Math.hypot(inputX,inputY);if(len>1){inputX/=len;inputY/=len;}
+    // Joystick directions are relative to the camera: up always means forward on screen.
+    const x=inputX*Math.cos(cameraYaw)+inputY*Math.sin(cameraYaw);
+    const z=-inputX*Math.sin(cameraYaw)+inputY*Math.cos(cameraYaw);
     const gear = gearStats();
     stamina = Math.min(stamina, gear.maxStamina);
     const joystickMagnitude = Math.hypot(moveX, moveY);
@@ -687,13 +693,13 @@ function animate(){
     if(len>.05){
       player.position.x+=x*speed*dt;
       player.position.z+=z*speed*dt;
-      player.rotation.y=Math.atan2(x,z);
+      player.rotation.y=Math.atan2(-x,-z);
       walkTime+=dt*(sprint?13:8);
       legL.rotation.x=Math.sin(walkTime)*.65;
       legR.rotation.x=-Math.sin(walkTime)*.65;
       // Re-center behind the travel direction automatically after a short manual-look window.
       if (Date.now() > cameraManualUntil) {
-        const targetYaw = player.rotation.y + Math.PI;
+        const targetYaw = player.rotation.y;
         const yawDelta = Math.atan2(Math.sin(targetYaw-cameraYaw), Math.cos(targetYaw-cameraYaw));
         cameraYaw += yawDelta * (1 - Math.exp(-3.8*dt));
       }
