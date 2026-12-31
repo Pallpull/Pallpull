@@ -46,3 +46,11 @@
 - DEM vertical relief is visually scaled for the prototype; it is not a surveyed, metre-perfect simulation. GLO-90 source resolution is 90 m, and the current grid samples more sparsely than the source resolution on long routes.
 - Attribution and data-quality limitations are shown in the GPX import panel.
 - Still missing: browser/device validation, OSM scenery, true route-segment handling, persistent terrain caching, and dynamic terrain chunks.
+
+
+## OpenStreetMap first pass
+- Added `src/osm.ts` to query a bounded GPX-area box from public Overpass endpoints, with a secondary endpoint fallback.
+- The scene renders mapped paths/roads and waterways as line features, plus mapped green areas and building footprints as simple flat polygons.
+- OSM fetch failure does not block GPX or DEM loading. Previous OSM features are cleared when another GPX route is selected.
+- This is an initial static area query, not dynamic chunk loading. Public Overpass services are shared and may throttle or reject requests; production use needs caching and a more dependable data service.
+- Polygon surfaces are currently simplified and not fully draped over DEM terrain. This is not a faithful 3D building/forest model.
