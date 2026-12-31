@@ -34,10 +34,13 @@ function distanceMeters(a: GPXPoint, b: GPXPoint): number {
   return 12_742_000 * Math.asin(Math.sqrt(h));
 }
 
-function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number): GPXPoint[] {
+function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number, segmentStartIndices: number[] = [0]): GPXPoint[] {
   if (points.length === 0) return [];
+  const segmentStarts = new Set(segmentStartIndices);
   let totalDistance = 0;
   for (let i = 1; i < points.length; i += 1) {
+    // Independent GPX segments must never be connected by an artificial sampling leg.
+    if (segmentStarts.has(i)) continue;
     totalDistance += distanceMeters(points[i - 1], points[i]);
   }
 
@@ -48,6 +51,7 @@ function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number)
   let travelled = 0;
 
   for (let i = 1; i < points.length; i += 1) {
+    if (segmentStarts.has(i)) continue;
     travelled += distanceMeters(points[i - 1], points[i]);
     if (travelled >= nextSampleAt && samples.length < maximum - 1) {
       samples.push(points[i]);
@@ -76,13 +80,13 @@ function countPhotoRecords(value: unknown): number {
 }
 
 /** Queries public KartaView imagery around a bounded sample of the imported GPX route. */
-export async function fetchRouteImagery(points: GPXPoint[]): Promise<RouteImageryResult> {
+export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices: number[] = [0]): Promise<RouteImageryResult> {
   const baseUrl = await getApiBaseUrl();
   if (!baseUrl || points.length < 2) {
     return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0 };
   }
 
-  const samples = sampleRoute(points, 1000, 12);
+  const samples = sampleRoute(points, 1000, 12, segmentStartIndices);
   let kartaviewPhotos = 0;
   let mapillaryImages = 0;
   let queriedLocations = 0;
