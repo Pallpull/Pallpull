@@ -516,9 +516,12 @@ function prepareOsmRoutePrefetch(route: GPXRoute): void {
     z: -(point.lat - routeCenterLat) * 111320 * worldScale,
   }));
   const step = OSM_CHUNK_SIZE * 0.45;
+  const segmentStarts = new Set(route.segmentStartIndices);
   for (let i = 0; i < worldPoints.length; i += 1) {
     addAt(worldPoints[i].x, worldPoints[i].z);
-    if (i === 0) continue;
+    // GPX files can contain separate tracks or disconnected segments.
+    // Never prefetch the artificial straight line between those segments.
+    if (i === 0 || segmentStarts.has(i)) continue;
     const a = worldPoints[i - 1], b = worldPoints[i];
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     const samples = Math.max(1, Math.ceil(length / step));
@@ -527,15 +530,14 @@ function prepareOsmRoutePrefetch(route: GPXRoute): void {
       addAt(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t);
     }
   }
-  // Bound public Overpass usage on unusually large or dense GPX files.
+  // Keep route coverage distributed along the whole GPX, not just near its origin.
   if (osmRouteChunkKeys.size > 48) {
-    const ordered = [...osmRouteChunkKeys].sort((a, b) => {
-      const [ax, az] = a.split(':').map(Number);
-      const [bx, bz] = b.split(':').map(Number);
-      return Math.hypot(ax, az) - Math.hypot(bx, bz);
-    });
+    const ordered = [...osmRouteChunkKeys];
+    const sampled = Array.from({ length: 48 }, (_, index) =>
+      ordered[Math.round(index * (ordered.length - 1) / 47)],
+    );
     osmRouteChunkKeys.clear();
-    ordered.slice(0, 48).forEach((key) => osmRouteChunkKeys.add(key));
+    sampled.forEach((key) => osmRouteChunkKeys.add(key));
   }
 }
 
