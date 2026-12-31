@@ -916,11 +916,20 @@ function showGpxRoute(route: GPXRoute): void {
 function prepareRouteProgress(route: GPXRoute): void {
   const stride = Math.max(1, Math.ceil(route.points.length / 1600));
   const originalSegmentStarts = new Set(route.segmentStartIndices);
-  const selectedIndices = route.points
-    .map((_, index) => index)
-    .filter((index) => index % stride === 0
-      || index === route.points.length - 1
-      || originalSegmentStarts.has(index));
+  const selectedIndices: number[] = [];
+  for (let segmentIndex = 0; segmentIndex < route.segmentStartIndices.length; segmentIndex += 1) {
+    const segmentStart = route.segmentStartIndices[segmentIndex];
+    const segmentEnd = route.segmentStartIndices[segmentIndex + 1] ?? route.points.length;
+    // A one-point fragment is not a traversable leg and must not become the finish.
+    if (segmentEnd - segmentStart < 2) continue;
+    for (let pointIndex = segmentStart; pointIndex < segmentEnd; pointIndex += 1) {
+      if (pointIndex === segmentStart
+        || pointIndex === segmentEnd - 1
+        || pointIndex % stride === 0) {
+        selectedIndices.push(pointIndex);
+      }
+    }
+  }
   const selected = selectedIndices.map((index) => route.points[index]);
   const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
   routeWorldPoints = selected.map((point) => new THREE.Vector3(
