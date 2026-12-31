@@ -158,7 +158,7 @@ function coordinatesFrom(record: Record<string, unknown>, provider: ImageryProvi
   return { latitude, longitude };
 }
 
-function normalizePhoto(record: Record<string, unknown>, provider: ImageryProvider): RouteImageryPhoto | null {
+export function normalizePhoto(record: Record<string, unknown>, provider: ImageryProvider): RouteImageryPhoto | null {
   const rawId = firstValue(record, ['id', 'photoId', 'photo_id']);
   const coordinates = coordinatesFrom(record, provider);
   if ((typeof rawId !== 'string' && typeof rawId !== 'number') || !coordinates) return null;
@@ -215,7 +215,7 @@ function collectPhotos(value: unknown, provider: ImageryProvider, output: RouteI
   }
 }
 
-function collectMapFeatures(value: unknown, output: RouteMapFeature[], seen: Set<string>): void {
+export function collectMapFeatures(value: unknown, output: RouteMapFeature[], seen: Set<string>): void {
   if (Array.isArray(value)) {
     for (const item of value) collectMapFeatures(item, output, seen);
     return;
