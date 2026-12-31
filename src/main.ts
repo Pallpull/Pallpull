@@ -788,10 +788,8 @@ gpxInput.addEventListener('change', async () => {
     void fetchRouteImagery(route.points).then((imagery) => {
       if (!imagery.configured) {
         gpxStatus.textContent += ' · KartaView belum aktif (Worker belum dikonfigurasi)';
-      } else if (imagery.photosFound > 0) {
-        gpxStatus.textContent += ` · KartaView: ${imagery.photosFound} foto ditemukan di ${imagery.queriedLocations} titik sampel (belum menjadi objek 3D)`;
       } else {
-        gpxStatus.textContent += ` · KartaView diperiksa di ${imagery.queriedLocations} titik sampel; tidak ada foto yang terdeteksi`;
+        gpxStatus.textContent += ` · Foto jalan: KartaView ${imagery.kartaviewPhotos}, Mapillary ${imagery.mapillaryImages} (metadata, belum menjadi objek 3D)`;
       }
     }).catch(() => {
       gpxStatus.textContent += ' · Pencarian KartaView gagal';
