@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { assembleRings, assembleRelationAreas } from '../src/osm.ts';
+import type { OsmPoint } from '../src/osm.ts';
+
+const p = (lat: number, lon: number): OsmPoint => ({ lat, lon });
+
+test('assembles a closed multipolygon outer ring from reversed member ways', () => {
+  const rings = assembleRings([
+    [p(0, 0), p(0, 1), p(1, 1)],
+    [p(0, 0), p(1, 0), p(1, 1)],
+  ]);
+  assert.equal(rings.length, 1);
+  assert.deepEqual(rings[0][0], rings[0][rings[0].length - 1]);
+  assert.equal(rings[0].length, 5);
+});
+
+test('accepts tiny endpoint rounding differences but discards incomplete rings', () => {
+  const rings = assembleRings([
+    [p(0, 0), p(0, 1)],
+    [p(1, 1), p(1, 0)],
+    [p(0, 1.00000004), p(1, 1)],
+    [p(4, 4), p(4, 5)],
+  ]);
+  assert.equal(rings.length, 1);
+  assert.equal(rings[0].length, 5);
+});
+
+test('keeps outer and inner multipolygon rings and member IDs distinct', () => {
+  const areas = assembleRelationAreas([{
+    type: 'relation',
+    id: 42,
+    tags: { natural: 'water' },
+    members: [
+      { type: 'way', ref: 1, role: 'outer', geometry: [p(0, 0), p(0, 4), p(4, 4), p(4, 0), p(0, 0)] },
+      { type: 'way', ref: 2, role: 'inner', geometry: [p(1, 1), p(2, 1), p(2, 2), p(1, 2), p(1, 1)] },
+      { type: 'node', ref: 3, role: 'label' },
+    ],
+  }]);
+  assert.equal(areas.length, 1);
+  assert.equal(areas[0].outer.length, 1);
+  assert.equal(areas[0].inner.length, 1);
+  assert.deepEqual(areas[0].memberWayIds, [1, 2]);
+});
+
+test('does not emit relations without a closed outer ring', () => {
+  const areas = assembleRelationAreas([{
+    type: 'relation',
+    id: 7,
+    members: [{ type: 'way', ref: 8, role: 'outer', geometry: [p(0, 0), p(0, 1), p(1, 1)] }],
+  }]);
+  assert.deepEqual(areas, []);
+});
