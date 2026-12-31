@@ -3,6 +3,7 @@ import { parseGPX, type GPXRoute } from './gpx';
 import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
 import { collectRelationMemberWayIds, fetchOsmWays } from './osm';
 import { conformGeometryToTerrain } from './terrain-geometry';
+import { calculateOsmChunkSizeWorld } from './map-scale';
 import { fetchRouteImagery, type RouteImageryPhoto, type RouteMapFeature } from './imagery';
 import './style.css';
 
@@ -471,7 +472,7 @@ function renderGpxProfile(route: GPXRoute): void {
   gpxProfile.innerHTML = `<svg viewBox="0 0 300 60" role="img" aria-label="Profil elevasi GPX"><polyline points="${points}" fill="none" stroke="#c0df8c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><small>${Math.round(min)} m — ${Math.round(route.maxElevationM)} m</small>`;
 }
 
-const OSM_CHUNK_SIZE = 48;
+let OSM_CHUNK_SIZE = 48;
 const OSM_KEEP_RADIUS = 1;
 const osmChunkCache = new Map<string, import('./osm').OsmData>();
 const activeOsmChunks = new Map<string, THREE.Group>();
@@ -608,15 +609,10 @@ function clearOsmFeatures(): void {
 
 function prepareOsmRoutePrefetch(route: GPXRoute): void {
   osmRouteChunkKeys.clear();
-  const radius = 1;
   const addAt = (x: number, z: number) => {
     const cx = Math.floor(x / OSM_CHUNK_SIZE);
     const cz = Math.floor(z / OSM_CHUNK_SIZE);
-    for (let dz = -radius; dz <= radius; dz += 1) {
-      for (let dx = -radius; dx <= radius; dx += 1) {
-        osmRouteChunkKeys.add(`${cx + dx}:${cz + dz}`);
-      }
-    }
+    osmRouteChunkKeys.add(`${cx}:${cz}`);
   };
   const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
   const worldPoints = route.points.map((point) => ({
@@ -1016,7 +1012,7 @@ async function pumpOsmChunkQueue(generation: number): Promise<void> {
 function updateOsmChunks(force = false): void {
   if (!importedRoute) return;
   const moved = Math.hypot(player.position.x - lastOsmChunkPlayerX, player.position.z - lastOsmChunkPlayerZ);
-  if (!force && moved < 10) return;
+  if (!force && moved < Math.max(0.1, OSM_CHUNK_SIZE * 0.2)) return;
   lastOsmChunkPlayerX = player.position.x;
   lastOsmChunkPlayerZ = player.position.z;
   const cx = Math.floor(player.position.x / OSM_CHUNK_SIZE);
@@ -1253,6 +1249,7 @@ gpxInput.addEventListener('change', async () => {
     const projected = route.points.map((point) => ({ x: (point.lon - routeCenterLon) * 111320 * cosLat, z: -(point.lat - routeCenterLat) * 111320 }));
     const extent = projected.reduce((maximum, point) => Math.max(maximum, Math.abs(point.x), Math.abs(point.z)), 1);
     worldScale = 105 / extent;
+    OSM_CHUNK_SIZE = calculateOsmChunkSizeWorld(route.distanceKm, worldScale);
     const firstPoint = route.points[0];
     const startX = (firstPoint.lon - routeCenterLon) * 111320 * cosLat * worldScale;
     const startZ = -(firstPoint.lat - routeCenterLat) * 111320 * worldScale;
