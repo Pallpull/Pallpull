@@ -5,8 +5,6 @@ export interface RouteImageryResult {
   queriedLocations: number;
   kartaviewPhotos: number;
   mapillaryImages: number;
-  queriedLocations: number;
-  provider: 'kartaview' | 'mapillary';
 }
 
 interface ProviderResponse {
@@ -70,7 +68,7 @@ function countPhotoRecords(value: unknown): number {
 export async function fetchRouteImagery(points: GPXPoint[]): Promise<RouteImageryResult> {
   const baseUrl = await getApiBaseUrl();
   if (!baseUrl || points.length < 2) {
-    return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0, provider: 'kartaview' };
+    return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0 };
   }
 
   const samples = sampleRoute(points, 1000, 12);
