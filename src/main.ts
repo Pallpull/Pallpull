@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { parseGPX, type GPXRoute } from './gpx';
 import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
-import { collectRelationMemberWayIds, fetchOsmWays } from './osm';
+import { collectRelationMemberWayIds, fetchOsmWays, getOsmCacheEntry, setOsmCacheEntry } from './osm';
 import { conformGeometryToTerrain } from './terrain-geometry';
 import { calculateOsmChunkSizeWorld, longitudeScaleFactor } from './map-scale';
 import { fetchRouteImagery, type RouteImageryPhoto, type RouteMapFeature } from './imagery';
@@ -980,7 +980,7 @@ async function pumpOsmChunkQueue(generation: number): Promise<void> {
     while (osmChunkQueue.length && generation === osmChunkGeneration) {
       const chunk = osmChunkQueue.shift()!;
       if (activeOsmChunks.has(chunk.key)) continue;
-      let osmData = osmChunkCache.get(chunk.key);
+      let osmData = getOsmCacheEntry(osmChunkCache, chunk.key);
       if (!osmData) {
         const min = worldToGeo(chunk.x * OSM_CHUNK_SIZE, chunk.z * OSM_CHUNK_SIZE);
         const max = worldToGeo((chunk.x + 1) * OSM_CHUNK_SIZE, (chunk.z + 1) * OSM_CHUNK_SIZE);
@@ -989,7 +989,7 @@ async function pumpOsmChunkQueue(generation: number): Promise<void> {
         try {
           osmData = await fetchOsmWays(south, west, north, east, controller.signal);
           if (generation !== osmChunkGeneration) break;
-          osmChunkCache.set(chunk.key, osmData);
+          setOsmCacheEntry(osmChunkCache, chunk.key, osmData);
         } catch {
           continue;
         }
