@@ -807,6 +807,42 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       })));
     }
   }
+  for (const area of data.areas ?? []) {
+    const tags = area.tags;
+    const isWaterArea = tags.natural === 'water' || tags.water === 'lake';
+    const isGreenArea = tags.natural === 'wood' || tags.natural === 'scrub' || tags.natural === 'heath' ||
+      tags.landuse === 'forest' || tags.landuse === 'grass' || tags.landuse === 'meadow' || tags.landuse === 'orchard';
+    const isBuildingArea = Boolean(tags.building);
+    if (!isWaterArea && !isGreenArea && !isBuildingArea) continue;
+    for (const outerRing of area.outer) {
+      const outerPoints = outerRing.map(toWorld);
+      if (outerPoints.length < 4) continue;
+      const shape = new THREE.Shape();
+      shape.moveTo(outerPoints[0].x, -outerPoints[0].z);
+      for (let i = 1; i < outerPoints.length; i += 1) shape.lineTo(outerPoints[i].x, -outerPoints[i].z);
+      shape.closePath();
+      for (const innerRing of area.inner) {
+        const holePoints = innerRing.map(toWorld);
+        if (holePoints.length < 4) continue;
+        const hole = new THREE.Path();
+        hole.moveTo(holePoints[0].x, -holePoints[0].z);
+        for (let i = 1; i < holePoints.length; i += 1) hole.lineTo(holePoints[i].x, -holePoints[i].z);
+        hole.closePath();
+        shape.holes.push(hole);
+      }
+      const geometry = new THREE.ShapeGeometry(shape);
+      geometry.rotateX(-Math.PI / 2);
+      const averageY = outerPoints.reduce((sum, point) => sum + terrainHeight(point.x, point.z), 0) / outerPoints.length;
+      const material = new THREE.MeshStandardMaterial({
+        color: isWaterArea ? 0x4b9fb7 : isBuildingArea ? 0x8b8272 : 0x426344,
+        roughness: isWaterArea ? 0.3 : 1, transparent: true,
+        opacity: isBuildingArea ? 0.9 : isWaterArea ? 0.82 : 0.62, side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.y = averageY + (isBuildingArea ? 0.16 : 0.04);
+      group.add(mesh);
+    }
+  }
   for (const node of data.nodes) {
     const point = toWorld(node);
     const y = terrainHeight(point.x, point.z);
