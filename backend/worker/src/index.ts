@@ -72,6 +72,7 @@ export default {
         const upstreamUrl = new URL(KARTAVIEW_API);
         upstreamUrl.searchParams.set('lat', String(lat));
         upstreamUrl.searchParams.set('lng', String(lng));
+        upstreamUrl.searchParams.set('zoomLevel', '18');
         upstreamUrl.searchParams.set('radius', String(requestedRadius));
         const data = await upstream(upstreamUrl);
         return json({ provider: 'kartaview', fetchedAt: new Date().toISOString(), data }, 200, allowedOrigin);
