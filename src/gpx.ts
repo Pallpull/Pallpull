@@ -82,7 +82,7 @@ export function parseGPX(xmlText: string): GPXRoute {
     distanceKm: distance / 1000,
     ascentM: ascent,
     descentM: descent,
-    minElevationM: elevations.length ? Math.min(...elevations) : null,
-    maxElevationM: elevations.length ? Math.max(...elevations) : null,
+    minElevationM: elevations.length ? elevations.reduce((minimum, value) => Math.min(minimum, value), Infinity) : null,
+    maxElevationM: elevations.length ? elevations.reduce((maximum, value) => Math.max(maximum, value), -Infinity) : null,
   };
 }
