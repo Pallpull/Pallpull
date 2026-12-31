@@ -7,6 +7,8 @@ export interface GPXPoint {
 export interface GPXRoute {
   name: string;
   points: GPXPoint[];
+  /** Index of the first point in each independent GPX segment. */
+  segmentStartIndices: number[];
   distanceKm: number;
   ascentM: number;
   descentM: number;
@@ -35,6 +37,7 @@ export function parseGPX(xmlText: string): GPXRoute {
 
   const trackPoints = Array.from(xml.getElementsByTagNameNS('*', 'trkpt'));
   const routePoints = Array.from(xml.getElementsByTagNameNS('*', 'rtept'));
+  const trackSegments = Array.from(xml.getElementsByTagNameNS('*', 'trkseg'));
   const sourcePoints = trackPoints.length ? trackPoints : routePoints;
   if (sourcePoints.length < 2) {
     throw new Error('GPX harus memiliki minimal dua titik track atau route.');
@@ -60,11 +63,27 @@ export function parseGPX(xmlText: string): GPXRoute {
     };
   });
 
+  const segmentStartIndices: number[] = [0];
+  if (trackPoints.length && trackSegments.length) {
+    let pointOffset = 0;
+    segmentStartIndices.length = 0;
+    for (const segment of trackSegments) {
+      const segmentPointCount = Array.from(segment.children)
+        .filter((child) => child.localName.toLowerCase() === 'trkpt').length;
+      if (segmentPointCount > 0) segmentStartIndices.push(pointOffset);
+      pointOffset += segmentPointCount;
+    }
+    if (!segmentStartIndices.length) segmentStartIndices.push(0);
+  }
+
+  const segmentStarts = new Set(segmentStartIndices);
   let distance = 0;
   let ascent = 0;
   let descent = 0;
   const elevations = points.flatMap((point) => point.ele === null ? [] : [point.ele]);
   for (let i = 1; i < points.length; i += 1) {
+    // Separate GPX track segments are not connected by a real route leg.
+    if (segmentStarts.has(i)) continue;
     distance += distanceMeters(points[i - 1], points[i]);
     const previous = points[i - 1].ele;
     const current = points[i].ele;
@@ -79,6 +98,7 @@ export function parseGPX(xmlText: string): GPXRoute {
   return {
     name: metadataName || 'Rute GPX',
     points,
+    segmentStartIndices,
     distanceKm: distance / 1000,
     ascentM: ascent,
     descentM: descent,
