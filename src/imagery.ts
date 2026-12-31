@@ -17,12 +17,24 @@ export interface RouteImageryPhoto {
   attribution: string | null;
 }
 
+export interface RouteMapFeature {
+  id: string;
+  objectType: string;
+  objectValue: string;
+  latitude: number;
+  longitude: number;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+}
+
 export interface RouteImageryResult {
   configured: boolean;
   queriedLocations: number;
   kartaviewPhotos: number;
   mapillaryImages: number;
+  mapillaryFeatures: number;
   photos: RouteImageryPhoto[];
+  features: RouteMapFeature[];
 }
 
 interface ProviderResponse {
@@ -203,16 +215,59 @@ function collectPhotos(value: unknown, provider: ImageryProvider, output: RouteI
   }
 }
 
-/** Queries public imagery around a bounded sample of the imported GPX route. */
+function collectMapFeatures(value: unknown, output: RouteMapFeature[], seen: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectMapFeatures(item, output, seen);
+    return;
+  }
+  const record = asRecord(value);
+  if (!record) return;
+  const geometry = asRecord(record.geometry);
+  const coordinates = geometry && Array.isArray(geometry.coordinates) ? geometry.coordinates : null;
+  const id = firstValue(record, ['id']);
+  const latitude = coordinates && coordinates.length >= 2 ? finiteNumber(coordinates[1]) : null;
+  const longitude = coordinates && coordinates.length >= 2 ? finiteNumber(coordinates[0]) : null;
+  if ((typeof id === 'string' || typeof id === 'number') &&
+      latitude !== null && longitude !== null &&
+      latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180) {
+    const key = String(id);
+    if (!seen.has(key)) {
+      seen.add(key);
+      output.push({
+        id: key,
+        objectType: String(firstValue(record, ['object_type']) ?? 'unknown'),
+        objectValue: String(firstValue(record, ['object_value']) ?? 'unknown'),
+        latitude,
+        longitude,
+        firstSeenAt: (() => {
+          const value = firstValue(record, ['first_seen_at']);
+          return typeof value === 'string' ? value : null;
+        })(),
+        lastSeenAt: (() => {
+          const value = firstValue(record, ['last_seen_at']);
+          return typeof value === 'string' ? value : null;
+        })(),
+      });
+    }
+    return;
+  }
+  for (const key of ['data', 'features', 'result', 'results', 'items']) {
+    if (record[key] !== undefined) collectMapFeatures(record[key], output, seen);
+  }
+}
+
+/** Queries public imagery and geospatial Mapillary features around a bounded GPX sample. */
 export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices: number[] = [0]): Promise<RouteImageryResult> {
   const baseUrl = await getApiBaseUrl();
   if (!baseUrl || points.length < 2) {
-    return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0, photos: [] };
+    return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0, mapillaryFeatures: 0, photos: [], features: [] };
   }
 
   const samples = sampleRoute(points, 1000, 12, segmentStartIndices);
   const photos: RouteImageryPhoto[] = [];
   const seen = new Set<string>();
+  const features: RouteMapFeature[] = [];
+  const seenFeatures = new Set<string>();
   let queriedLocations = 0;
 
   for (const point of samples) {
@@ -253,11 +308,35 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
     }
   }
 
+  for (const point of samples) {
+    const halfLat = 0.004;
+    const halfLon = 0.004 / Math.max(0.2, Math.cos(point.lat * Math.PI / 180));
+    const bbox = [
+      point.lon - halfLon,
+      point.lat - halfLat,
+      point.lon + halfLon,
+      point.lat + halfLat,
+    ].join(',');
+    const url = new URL('/api/mapillary/features', baseUrl);
+    url.searchParams.set('bbox', bbox);
+    try {
+      const response = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (!response.ok) continue;
+      const result = await response.json() as ProviderResponse;
+      queriedLocations += 1;
+      collectMapFeatures(result.data, features, seenFeatures);
+    } catch {
+      // Map features are supplemental; preserve imagery results if unavailable.
+    }
+  }
+
   return {
     configured: true,
     queriedLocations,
     kartaviewPhotos: photos.filter((photo) => photo.provider === 'kartaview').length,
     mapillaryImages: photos.filter((photo) => photo.provider === 'mapillary').length,
+    mapillaryFeatures: features.length,
     photos: photos.slice(0, 100),
+    features: features.slice(0, 500),
   };
 }
