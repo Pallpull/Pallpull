@@ -37,8 +37,6 @@ const groundAnchors: { object: THREE.Object3D; x: number; z: number; offset: num
 let worldScale = 1;
 let routeCenterLat = 0;
 let routeCenterLon = 0;
-let osmGroup: THREE.Group | null = null;
-let osmRequest: AbortController | null = null;
 
 function terrainHeight(x:number,z:number):number {
   if (activeDemGrid) return sampleDemHeight(activeDemGrid, x, z);
@@ -160,25 +158,45 @@ function clearOsmFeatures(): void {
   osmGroup = null;
 }
 
-async function loadOsmFeatures(route: GPXRoute): Promise<number> {
-  osmRequest?.abort();
-  const controller = new AbortController();
-  osmRequest = controller;
-  const bounds = route.points.reduce((result, point) => ({
-    south: Math.min(result.south, point.lat), north: Math.max(result.north, point.lat),
-    west: Math.min(result.west, point.lon), east: Math.max(result.east, point.lon),
-  }), { south: 90, north: -90, west: 180, east: -180 });
-  const latSpan = bounds.north - bounds.south;
-  const lonSpan = bounds.east - bounds.west;
-  const latPadding = Math.max(latSpan * 0.12, 0.001);
-  const lonPadding = Math.max(lonSpan * 0.12, 0.001);
-  const south = bounds.south - latPadding;
-  const north = bounds.north + latPadding;
-  const west = bounds.west - lonPadding;
-  const east = bounds.east + lonPadding;
-  const ways = await fetchOsmWays(south, west, north, east, controller.signal);
-  if (controller.signal.aborted) return 0;
-  clearOsmFeatures();
+const OSM_CHUNK_SIZE = 32;
+const OSM_KEEP_RADIUS = 2;
+const osmChunkCache = new Map<string, import('./osm').OsmWay[]>();
+const activeOsmChunks = new Map<string, THREE.Group>();
+let osmChunkQueue: { x: number; z: number; key: string }[] = [];
+let osmChunkBusy = false;
+let lastOsmChunkPlayerX = Number.NaN;
+let lastOsmChunkPlayerZ = Number.NaN;
+let osmChunkGeneration = 0;
+
+function disposeOsmGroup(group: THREE.Group): void {
+  scene.remove(group);
+  group.traverse((object) => {
+    if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      materials.forEach((material) => material.dispose());
+    }
+  });
+}
+
+function clearOsmFeatures(): void {
+  osmChunkGeneration += 1;
+  osmChunkQueue = [];
+  for (const group of activeOsmChunks.values()) disposeOsmGroup(group);
+  activeOsmChunks.clear();
+  osmChunkCache.clear();
+  lastOsmChunkPlayerX = Number.NaN;
+  lastOsmChunkPlayerZ = Number.NaN;
+}
+
+function worldToGeo(x: number, z: number): { lat: number; lon: number } {
+  return {
+    lat: routeCenterLat - z / (111320 * worldScale),
+    lon: routeCenterLon + x / (111320 * Math.cos(routeCenterLat * Math.PI / 180) * worldScale),
+  };
+}
+
+function renderOsmChunk(ways: import('./osm').OsmWay[]): THREE.Group {
   const group = new THREE.Group();
   const toWorld = (point: { lat: number; lon: number }) => ({
     x: (point.lon - routeCenterLon) * 111320 * Math.cos(routeCenterLat * Math.PI / 180) * worldScale,
@@ -212,18 +230,78 @@ async function loadOsmFeatures(route: GPXRoute): Promise<number> {
       mesh.position.y = averageY + (isBuilding ? 0.16 : 0.04);
       group.add(mesh);
     } else if (points.length >= 2 && (isWater || isPath)) {
-      const vertices: THREE.Vector3[] = [];
-      for (const point of points) vertices.push(new THREE.Vector3(point.x, terrainHeight(point.x, point.z) + (isWater ? 0.24 : 0.19), point.z));
+      const vertices = points.map((point) => new THREE.Vector3(
+        point.x, terrainHeight(point.x, point.z) + (isWater ? 0.24 : 0.19), point.z,
+      ));
       const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
       const color = isWater ? 0x4b9fb7 : tags.highway === 'path' || tags.highway === 'track' ? 0xb59b70 : 0x77766d;
-      const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: isWater ? 0.92 : 0.8 });
-      group.add(new THREE.Line(geometry, material));
+      group.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({
+        color, transparent: true, opacity: isWater ? 0.92 : 0.8,
+      })));
     }
   }
-  if (controller.signal.aborted) return 0;
-  osmGroup = group;
-  scene.add(group);
-  return ways.length;
+  return group;
+}
+
+async function pumpOsmChunkQueue(generation: number): Promise<void> {
+  if (osmChunkBusy) return;
+  osmChunkBusy = true;
+  try {
+    while (osmChunkQueue.length && generation === osmChunkGeneration) {
+      const chunk = osmChunkQueue.shift()!;
+      if (activeOsmChunks.has(chunk.key)) continue;
+      let ways = osmChunkCache.get(chunk.key);
+      if (!ways) {
+        const min = worldToGeo(chunk.x * OSM_CHUNK_SIZE, chunk.z * OSM_CHUNK_SIZE);
+        const max = worldToGeo((chunk.x + 1) * OSM_CHUNK_SIZE, (chunk.z + 1) * OSM_CHUNK_SIZE);
+        const south = Math.min(min.lat, max.lat), north = Math.max(min.lat, max.lat);
+        const west = Math.min(min.lon, max.lon), east = Math.max(min.lon, max.lon);
+        try {
+          ways = await fetchOsmWays(south, west, north, east);
+          if (generation !== osmChunkGeneration) break;
+          osmChunkCache.set(chunk.key, ways);
+        } catch {
+          continue;
+        }
+      }
+      if (generation !== osmChunkGeneration) break;
+      const group = renderOsmChunk(ways);
+      activeOsmChunks.set(chunk.key, group);
+      scene.add(group);
+    }
+  } finally {
+    osmChunkBusy = false;
+    if (osmChunkQueue.length && generation === osmChunkGeneration) void pumpOsmChunkQueue(generation);
+  }
+}
+
+function updateOsmChunks(force = false): void {
+  if (!importedRoute) return;
+  const moved = Math.hypot(player.position.x - lastOsmChunkPlayerX, player.position.z - lastOsmChunkPlayerZ);
+  if (!force && moved < 10) return;
+  lastOsmChunkPlayerX = player.position.x;
+  lastOsmChunkPlayerZ = player.position.z;
+  const cx = Math.floor(player.position.x / OSM_CHUNK_SIZE);
+  const cz = Math.floor(player.position.z / OSM_CHUNK_SIZE);
+  const wanted: { x: number; z: number; key: string }[] = [];
+  for (let dz = -OSM_KEEP_RADIUS; dz <= OSM_KEEP_RADIUS; dz += 1) {
+    for (let dx = -OSM_KEEP_RADIUS; dx <= OSM_KEEP_RADIUS; dx += 1) {
+      const x = cx + dx, z = cz + dz;
+      wanted.push({ x, z, key: `${x}:${z}` });
+    }
+  }
+  const wantedKeys = new Set(wanted.map((chunk) => chunk.key));
+  for (const [key, group] of activeOsmChunks) {
+    if (!wantedKeys.has(key)) {
+      disposeOsmGroup(group);
+      activeOsmChunks.delete(key);
+    }
+  }
+  const queued = new Set(osmChunkQueue.map((chunk) => chunk.key));
+  const missing = wanted.filter((chunk) => !activeOsmChunks.has(chunk.key) && !queued.has(chunk.key));
+  missing.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
+  osmChunkQueue.push(...missing);
+  void pumpOsmChunkQueue(osmChunkGeneration);
 }
 
 function showGpxRoute(route: GPXRoute): void {
@@ -298,8 +376,8 @@ gpxInput.addEventListener('change', async () => {
       gpxStatus.textContent = `Rute dimuat: ${route.name} · elevasi DEM aktif`;
       player.position.y = terrainHeight(player.position.x, player.position.z);
       try {
-        const count = await loadOsmFeatures(route);
-        gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM aktif · ${count} fitur OSM`;
+        updateOsmChunks(true);
+        gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM aktif · OSM dimuat bertahap`;
       } catch (osmError) {
         gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM aktif · OSM tidak tersedia`;
       }
@@ -307,8 +385,8 @@ gpxInput.addEventListener('change', async () => {
       activeDemGrid = null;
       gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM tidak tersedia, memakai terrain cadangan`;
       try {
-        const count = await loadOsmFeatures(route);
-        gpxStatus.textContent = `Rute dimuat: ${route.name} · terrain cadangan · ${count} fitur OSM`;
+        updateOsmChunks(true);
+        gpxStatus.textContent = `Rute dimuat: ${route.name} · terrain cadangan · OSM dimuat bertahap`;
       } catch (osmError) {
         gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM dan OSM tidak tersedia`;
       }
@@ -358,6 +436,7 @@ function animate(){
     const sprint=running||keys.has('shift'),speed=sprint?8.2:4.4;
     if(len>.05){player.position.x+=x*speed*dt;player.position.z+=z*speed*dt;player.rotation.y=Math.atan2(x,z);walkTime+=dt*(sprint?13:8);legL.rotation.x=Math.sin(walkTime)*.65;legR.rotation.x=-Math.sin(walkTime)*.65;}
     player.position.x=THREE.MathUtils.clamp(player.position.x,-105,105);player.position.z=THREE.MathUtils.clamp(player.position.z,-105,105);
+    updateOsmChunks();
     player.position.y=terrainHeight(player.position.x,player.position.z);
     cameraTarget.set(player.position.x,player.position.y+1.35,player.position.z);
     cameraDesired.set(player.position.x,player.position.y+5.2,player.position.z+9.5);
