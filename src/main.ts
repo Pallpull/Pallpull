@@ -3,7 +3,7 @@ import { parseGPX, type GPXRoute } from './gpx';
 import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
 import { collectRelationMemberWayIds, fetchOsmWays } from './osm';
 import { conformGeometryToTerrain } from './terrain-geometry';
-import { calculateOsmChunkSizeWorld } from './map-scale';
+import { calculateOsmChunkSizeWorld, longitudeScaleFactor } from './map-scale';
 import { fetchRouteImagery, type RouteImageryPhoto, type RouteMapFeature } from './imagery';
 import './style.css';
 
@@ -536,7 +536,7 @@ function renderMapillaryFeatureMarkers(features: RouteMapFeature[]): void {
   for (const feature of features) {
     const value = feature.objectValue.toLowerCase();
     const x = (feature.longitude - routeCenterLon) * 111320 *
-      Math.cos(routeCenterLat * Math.PI / 180) * worldScale;
+      longitudeScaleFactor(routeCenterLat) * worldScale;
     const z = -(feature.latitude - routeCenterLat) * 111320 * worldScale;
     const y = terrainHeight(x, z);
     const item = new THREE.Group();
@@ -1066,7 +1066,7 @@ function showGpxRoute(route: GPXRoute): void {
 
   const centerLat = routeCenterLat;
   const centerLon = routeCenterLon;
-  const cosLat = Math.cos(centerLat * Math.PI / 180);
+  const cosLat = longitudeScaleFactor(centerLat);
   const projected = route.points.map((point) => ({
     x: (point.lon - centerLon) * 111320 * cosLat,
     z: -(point.lat - centerLat) * 111320,
