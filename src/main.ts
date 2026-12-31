@@ -204,26 +204,29 @@ let cameraPointer: number | null = null;
 let cameraLastX = 0;
 let cameraLastY = 0;
 renderer.domElement.addEventListener('pointerdown', (event) => {
-  if (!active || paused || event.button > 0) return;
+  if (!active || paused) return;
+  // Touch browsers may report button differently; only reject non-primary mouse buttons.
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
   cameraPointer = event.pointerId;
   cameraLastX = event.clientX;
   cameraLastY = event.clientY;
-  renderer.domElement.setPointerCapture(event.pointerId);
+  event.preventDefault();
+  try { renderer.domElement.setPointerCapture(event.pointerId); } catch { /* global pointer listeners remain as fallback */ }
 });
-renderer.domElement.addEventListener('pointermove', (event) => {
-  if (cameraPointer !== event.pointerId) return;
+addEventListener('pointermove', (event) => {
+  if (cameraPointer !== event.pointerId || !active || paused) return;
   const dx = event.clientX - cameraLastX;
   const dy = event.clientY - cameraLastY;
   cameraLastX = event.clientX;
   cameraLastY = event.clientY;
-  cameraYaw -= dx * 0.006;
-  cameraPitch = THREE.MathUtils.clamp(cameraPitch + dy * 0.004, 0.12, 1.05);
+  cameraYaw -= dx * 0.008;
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch + dy * 0.006, 0.12, 1.15);
 });
 function releaseCameraPointer(event: PointerEvent): void {
   if (cameraPointer === event.pointerId) cameraPointer = null;
 }
-renderer.domElement.addEventListener('pointerup', releaseCameraPointer);
-renderer.domElement.addEventListener('pointercancel', releaseCameraPointer);
+addEventListener('pointerup', releaseCameraPointer);
+addEventListener('pointercancel', releaseCameraPointer);
 renderer.domElement.addEventListener('wheel', (event) => {
   if (!active || paused) return;
   event.preventDefault();
