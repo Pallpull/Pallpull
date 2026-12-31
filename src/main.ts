@@ -1243,6 +1243,14 @@ gpxInput.addEventListener('change', async () => {
     if (loadGeneration !== routeLoadGeneration) return;
     const route = parseGPX(xmlText);
     importedRoute = route;
+
+    // Start imagery lookup immediately; DEM and OSM loading must not delay its UI.
+    const imageryTitle = document.createElement('strong');
+    imageryTitle.textContent = 'PENCARIAN IMAGERY';
+    const imageryMessage = document.createElement('p');
+    imageryMessage.textContent = 'Sedang mencari foto KartaView dan Mapillary di sepanjang rute…';
+    gpxImagery.replaceChildren(imageryTitle, imageryMessage);
+    const imageryPromise = fetchRouteImagery(route.points, route.segmentStartIndices);
     routeCenterLat = route.points.reduce((sum, point) => sum + point.lat, 0) / route.points.length;
     routeCenterLon = route.points.reduce((sum, point) => sum + point.lon, 0) / route.points.length;
     const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
@@ -1302,17 +1310,24 @@ gpxInput.addEventListener('change', async () => {
       <div><b>${Math.round(route.descentM)} m</b><span>TURUN</span></div>
     `;
     renderGpxProfile(route);
-    void fetchRouteImagery(route.points, route.segmentStartIndices).then((imagery) => {
+    void imageryPromise.then((imagery) => {
       if (currentImagerySearch !== imagerySearchGeneration) return;
       if (!imagery.configured) {
-        gpxStatus.textContent += ' · KartaView belum aktif (Worker belum dikonfigurasi)';
-      } else {
-        gpxStatus.textContent += ` · Foto: KartaView ${imagery.kartaviewPhotos}, Mapillary ${imagery.mapillaryImages} · objek geospasial Mapillary: ${imagery.mapillaryFeatures}`;
-        renderImageryPhotos(imagery.photos, imagery.features);
-        renderMapillaryFeatureMarkers(imagery.features);
+        gpxStatus.textContent += ' · Worker imagery belum terkonfigurasi';
+        renderImageryPhotos([], []);
+        return;
       }
+      gpxStatus.textContent += ` · Foto: KartaView ${imagery.kartaviewPhotos}, Mapillary ${imagery.mapillaryImages} · objek geospasial Mapillary: ${imagery.mapillaryFeatures}`;
+      renderImageryPhotos(imagery.photos, imagery.features);
+      renderMapillaryFeatureMarkers(imagery.features);
+      gpxImagery.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }).catch(() => {
-      if (currentImagerySearch === imagerySearchGeneration) gpxStatus.textContent += ' · Pencarian foto gagal';
+      if (currentImagerySearch !== imagerySearchGeneration) return;
+      gpxStatus.textContent += ' · Pencarian imagery gagal';
+      renderImageryPhotos([], []);
+      const detail = document.createElement('p');
+      detail.textContent = 'Tidak dapat menghubungi layanan imagery. Periksa koneksi Worker dan coba impor ulang GPX.';
+      gpxImagery.append(detail);
     });
   } catch (error) {
     gpxStatus.textContent = error instanceof Error ? error.message : 'GPX gagal dibaca.';
