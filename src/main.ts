@@ -643,6 +643,7 @@ function geoPointInRing(point: { lat: number; lon: number }, ring: { lat: number
 }
 
 function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
+  const relationMemberWayIds = new Set((data.areas ?? []).flatMap((area) => area.memberWayIds ?? []));
   const group = new THREE.Group();
   const hedgeMaterial = new THREE.MeshStandardMaterial({ color: 0x385b3b, roughness: 1, flatShading: true });
   const ditchMaterial = new THREE.MeshStandardMaterial({ color: 0x514d40, roughness: 1, flatShading: true });
@@ -702,7 +703,7 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       tags.landuse === 'grass' || tags.landuse === 'meadow' || tags.landuse === 'orchard';
     const isBuilding = Boolean(tags.building);
     const isBarrierLine = ['fence', 'wall', 'handrail', 'guard_rail', 'retaining_wall', 'chain', 'cable_barrier', 'barrier_board', 'hedge', 'ditch', 'jersey_barrier', 'log', 'rope', 'gate', 'lift_gate', 'swing_gate', 'bar', 'entrance', 'cycle_barrier', 'motorcycle_barrier', 'cattle_grid'].includes(tags.barrier ?? '');
-    if (isClosed && (isGreen || isBuilding || isWater)) {
+    if (isClosed && (isGreen || isBuilding || isWater) && !relationMemberWayIds.has(way.id)) {
       const shape = new THREE.Shape();
       shape.moveTo(points[0].x, -points[0].z);
       for (let i = 1; i < points.length; i += 1) shape.lineTo(points[i].x, -points[i].z);
