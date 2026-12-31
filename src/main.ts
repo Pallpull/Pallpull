@@ -580,11 +580,37 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.y = averageY + (isBuilding ? 0.16 : 0.04);
       group.add(mesh);
+    } else if (points.length >= 2 && (tags.barrier === 'hedge' || tags.barrier === 'ditch')) {
+      for (let i = 0; i < points.length - 1; i += 1) {
+        const a = points[i], b = points[i + 1];
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const length = Math.hypot(dx, dz);
+        if (length < 0.2) continue;
+        const hedge = tags.barrier === 'hedge';
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(length, hedge ? 1.15 : 0.18, hedge ? 0.8 : 0.9),
+          new THREE.MeshStandardMaterial({ color: hedge ? 0x385b3b : 0x514d40, roughness: 1, flatShading: true }),
+        );
+        mesh.position.set((a.x + b.x) / 2, (terrainHeight(a.x, a.z) + terrainHeight(b.x, b.z)) / 2 + (hedge ? 0.58 : -0.08), (a.z + b.z) / 2);
+        mesh.rotation.y = -Math.atan2(dz, dx);
+        group.add(mesh);
+      }
     } else if (points.length >= 2 && isBarrierLine) {
-      const vertices = points.map((point) => new THREE.Vector3(point.x, terrainHeight(point.x, point.z) + 0.62, point.z));
+      const isConcreteBarrier = tags.barrier === 'jersey_barrier';
+      const vertices = points.map((point) => new THREE.Vector3(point.x, terrainHeight(point.x, point.z) + (isConcreteBarrier ? 0.42 : 0.62), point.z));
       const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
-      group.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0x786b59, transparent: true, opacity: 0.95 })));
-      if (tags.barrier === 'fence' || tags.barrier === 'guard_rail' || tags.barrier === 'handrail') {
+      group.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: isConcreteBarrier ? 0xaaa69a : 0x786b59, transparent: true, opacity: 0.95 })));
+      if (isConcreteBarrier) {
+        for (let i = 0; i < points.length - 1; i += 1) {
+          const a = points[i], b = points[i + 1];
+          const dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz);
+          if (length < 0.2) continue;
+          const block = new THREE.Mesh(new THREE.BoxGeometry(length, 0.85, 0.55), new THREE.MeshStandardMaterial({ color: 0x96958d, roughness: 0.95 }));
+          block.position.set((a.x + b.x) / 2, (terrainHeight(a.x, a.z) + terrainHeight(b.x, b.z)) / 2 + 0.42, (a.z + b.z) / 2);
+          block.rotation.y = -Math.atan2(dz, dx);
+          group.add(block);
+        }
+      } else if (tags.barrier === 'fence' || tags.barrier === 'guard_rail' || tags.barrier === 'handrail') {
         for (let i = 0; i < points.length - 1; i += 1) {
           const a = points[i], b = points[i + 1];
           const length = Math.hypot(b.x - a.x, b.z - a.z);
