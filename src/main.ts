@@ -145,8 +145,8 @@ function renderGpxProfile(route: GPXRoute): void {
   gpxProfile.innerHTML = `<svg viewBox="0 0 300 60" role="img" aria-label="Profil elevasi GPX"><polyline points="${points}" fill="none" stroke="#c0df8c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><small>${Math.round(min)} m — ${Math.round(route.maxElevationM)} m</small>`;
 }
 
-const OSM_CHUNK_SIZE = 32;
-const OSM_KEEP_RADIUS = 2;
+const OSM_CHUNK_SIZE = 48;
+const OSM_KEEP_RADIUS = 1;
 const osmChunkCache = new Map<string, import('./osm').OsmWay[]>();
 const activeOsmChunks = new Map<string, THREE.Group>();
 let osmChunkQueue: { x: number; z: number; key: string }[] = [];
