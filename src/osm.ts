@@ -86,7 +86,18 @@ export function assembleRelationAreas(elements: OverpassElement[]): OsmArea[] {
 
 
 
+export function isValidOsmBounds(south: number, west: number, north: number, east: number): boolean {
+  return Number.isFinite(south) && Number.isFinite(west)
+    && Number.isFinite(north) && Number.isFinite(east)
+    && south >= -90 && north <= 90 && west >= -180 && east <= 180
+    && south < north && west < east
+    && (north - south) * (east - west) <= 0.0099;
+}
+
 export async function fetchOsmWays(south: number, west: number, north: number, east: number, signal?: AbortSignal): Promise<OsmData> {
+  if (!isValidOsmBounds(south, west, north, east)) {
+    throw new Error('Batas area OSM tidak valid atau terlalu luas.');
+  }
   const bbox = `(${south},${west},${north},${east})`;
   const query = `[out:json][timeout:25];(
     way["natural"~"wood|scrub|heath"]${bbox};
