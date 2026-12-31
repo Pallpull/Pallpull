@@ -56,3 +56,10 @@ test('terrain conformance preserves polygon holes and total horizontal area', ()
   assert.ok(before > 0 && before < 100, `expected triangulated surface to exclude its hole; got area ${before}`);
   assert.ok(Math.abs(projectedArea(geometry) - before) < 1e-4);
 });
+
+test('respects a triangle budget on large terrain polygons', () => {
+  const geometry = new THREE.PlaneGeometry(1000, 1000, 1, 1);
+  geometry.rotateX(-Math.PI / 2);
+  conformGeometryToTerrain(geometry, () => 0, 0, 1, 8, 500);
+  assert.ok(geometry.getAttribute('position').count / 3 <= 500);
+});
