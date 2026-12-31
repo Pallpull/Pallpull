@@ -275,7 +275,8 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
     return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0, mapillaryFeatures: 0, photos: [], features: [] };
   }
 
-  const samples = sampleRoute(points, 1000, 12, segmentStartIndices);
+  // Denser sampling improves coverage for providers with a limited search radius, especially KartaView (250 m).
+  const samples = sampleRoute(points, 500, 24, segmentStartIndices);
   const photos: RouteImageryPhoto[] = [];
   const seen = new Set<string>();
   const features: RouteMapFeature[] = [];
