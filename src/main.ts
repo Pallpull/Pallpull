@@ -254,6 +254,9 @@ const footWorld = new THREE.Vector3();
 const targetFootWorld = new THREE.Vector3();
 const targetFootLocal = new THREE.Vector3();
 function keepShoeAboveTerrain(foot: THREE.Group, shoe: THREE.Mesh): void {
+  // Rebuild from the neutral ankle offset each frame; otherwise yesterday's
+  // correction would accumulate and leave the shoe hovering after a slope change.
+  foot.position.y = -0.32;
   shoe.updateWorldMatrix(true, false);
   // The shoe box is 0.12 m tall; its local sole is at y = -0.06.
   soleWorld.set(0, -0.06, 0);
