@@ -474,6 +474,7 @@ const OSM_CHUNK_SIZE = 48;
 const OSM_KEEP_RADIUS = 1;
 const osmChunkCache = new Map<string, import('./osm').OsmData>();
 const activeOsmChunks = new Map<string, THREE.Group>();
+const activeOsmChunkData = new Map<string, import('./osm').OsmData>();
 // Prefetch bounded map chunks along the imported GPX corridor; render only nearby chunks.
 const osmRouteChunkKeys = new Set<string>();
 let osmChunkQueue: { x: number; z: number; key: string }[] = [];
@@ -492,6 +493,24 @@ function disposeOsmGroup(group: THREE.Group): void {
       materials.forEach((material) => material.dispose());
     }
   });
+}
+
+function rebuildActiveOsmChunkGroups(): void {
+  for (const group of activeOsmChunks.values()) disposeOsmGroup(group);
+  activeOsmChunks.clear();
+  const seen = { ways: new Set<number>(), nodes: new Set<number>(), areas: new Set<number>() };
+  const keys = [...activeOsmChunkData.keys()].sort((a, b) => {
+    const [ax, az] = a.split(':').map(Number);
+    const [bx, bz] = b.split(':').map(Number);
+    return az - bz || ax - bx;
+  });
+  for (const key of keys) {
+    const data = activeOsmChunkData.get(key);
+    if (!data) continue;
+    const group = renderOsmChunk(data, seen);
+    activeOsmChunks.set(key, group);
+    scene.add(group);
+  }
 }
 
 function clearMapillaryFeatureMarkers(): void {
@@ -575,6 +594,7 @@ function clearOsmFeatures(): void {
   osmChunkQueue = [];
   for (const group of activeOsmChunks.values()) disposeOsmGroup(group);
   activeOsmChunks.clear();
+  activeOsmChunkData.clear();
   osmChunkCache.clear();
   osmRouteChunkKeys.clear();
   lastOsmChunkPlayerX = Number.NaN;
@@ -642,7 +662,10 @@ function geoPointInRing(point: { lat: number; lon: number }, ring: { lat: number
   return inside;
 }
 
-function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
+function renderOsmChunk(
+  data: import('./osm').OsmData,
+  seen: { ways: Set<number>; nodes: Set<number>; areas: Set<number> },
+): THREE.Group {
   const relationMemberWayIds = new Set((data.areas ?? []).flatMap((area) => area.memberWayIds ?? []));
   const group = new THREE.Group();
   const hedgeMaterial = new THREE.MeshStandardMaterial({ color: 0x385b3b, roughness: 1, flatShading: true });
@@ -697,6 +720,8 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
     z: -(point.lat - routeCenterLat) * 111320 * worldScale,
   });
   for (const way of data.ways) {
+    if (seen.ways.has(way.id)) continue;
+    seen.ways.add(way.id);
     const tags = way.tags;
     const isClosed = way.geometry.length > 3 &&
       way.geometry[0].lat === way.geometry[way.geometry.length - 1].lat &&
@@ -826,6 +851,8 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
     }
   }
   for (const area of data.areas ?? []) {
+    if (seen.areas.has(area.id)) continue;
+    seen.areas.add(area.id);
     const tags = area.tags;
     const isWaterArea = tags.natural === 'water' || tags.water === 'lake';
     const isGreenArea = tags.natural === 'wood' || tags.natural === 'scrub' || tags.natural === 'heath' ||
@@ -866,6 +893,8 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
     }
   }
   for (const node of data.nodes) {
+    if (seen.nodes.has(node.id)) continue;
+    seen.nodes.add(node.id);
     const point = toWorld(node);
     const y = terrainHeight(point.x, point.z);
     const tags = node.tags;
@@ -969,9 +998,8 @@ async function pumpOsmChunkQueue(generation: number): Promise<void> {
       const playerChunkZ = Math.floor(player.position.z / OSM_CHUNK_SIZE);
       if (Math.abs(chunk.x - playerChunkX) > OSM_KEEP_RADIUS ||
           Math.abs(chunk.z - playerChunkZ) > OSM_KEEP_RADIUS) continue;
-      const group = renderOsmChunk(osmData);
-      activeOsmChunks.set(chunk.key, group);
-      scene.add(group);
+      activeOsmChunkData.set(chunk.key, osmData);
+      rebuildActiveOsmChunkGroups();
     }
   } finally {
     if (osmChunkAbortController === controller) osmChunkAbortController = null;
@@ -997,12 +1025,14 @@ function updateOsmChunks(force = false): void {
   }
   const wantedKeys = new Set(wanted.map((chunk) => chunk.key));
   osmChunkQueue = osmChunkQueue.filter((chunk) => wantedKeys.has(chunk.key) || osmRouteChunkKeys.has(chunk.key));
-  for (const [key, group] of activeOsmChunks) {
+  let removedActiveChunk = false;
+  for (const key of activeOsmChunkData.keys()) {
     if (!wantedKeys.has(key)) {
-      disposeOsmGroup(group);
-      activeOsmChunks.delete(key);
+      activeOsmChunkData.delete(key);
+      removedActiveChunk = true;
     }
   }
+  if (removedActiveChunk) rebuildActiveOsmChunkGroups();
   const queued = new Set(osmChunkQueue.map((chunk) => chunk.key));
   const missing = wanted.filter((chunk) => !activeOsmChunks.has(chunk.key) && !queued.has(chunk.key));
   const routeMissing = [...osmRouteChunkKeys]
