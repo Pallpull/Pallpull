@@ -16,7 +16,7 @@ Responses wrap provider output with a `provider` name and `fetchedAt` timestamp.
 2. From this directory, run `npx wrangler login`.
 3. Add the Mapillary token as a Worker secret: `npx wrangler secret put MAPILLARY_ACCESS_TOKEN`. Do not put the token in Git, Vite variables, or frontend source.
 4. Deploy with `npx wrangler deploy`.
-5. Set the resulting Worker URL as the frontend's imagery API base URL when the client adapter is added.
+5. Set the resulting Worker URL in `public/imagery-config.json` as `apiBaseUrl`; the GPX import flow already calls the client adapter.
 
 KartaView's public photo endpoint does not require a token. Mapillary API requests require an access token. Both providers can be unavailable, incomplete, or rate-limited; callers must treat provider errors as missing data, not proof that no objects exist.
 
