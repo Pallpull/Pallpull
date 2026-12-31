@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { parseGPX, type GPXRoute } from './gpx';
-import { fetchDemGrid, sampleDemHeight, type DemGrid } from './dem';
+import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -158,10 +158,6 @@ function showGpxRoute(route: GPXRoute): void {
     x: (point.lon - centerLon) * 111320 * cosLat,
     z: -(point.lat - centerLat) * 111320,
   }));
-  const extent = projected.reduce(
-    (maximum, point) => Math.max(maximum, Math.abs(point.x), Math.abs(point.z)),
-    1,
-  );
   const scale = worldScale;
   const sampled = projected.filter((_, index) =>
     index % Math.max(1, Math.ceil(projected.length / 2500)) === 0,
@@ -266,7 +262,7 @@ function animate(){
     cameraTarget.set(player.position.x,player.position.y+1.35,player.position.z);
     cameraDesired.set(player.position.x,player.position.y+5.2,player.position.z+9.5);
     camera.position.lerp(cameraDesired,1-Math.exp(-4*dt));camera.lookAt(cameraTarget);
-    elevationLabel.textContent=`${Math.round(1240+player.position.y*18)} m`;
+    elevationLabel.textContent=activeDemGrid?`${Math.round(sampleDemElevation(activeDemGrid,player.position.x,player.position.z))} m`:`${Math.round(1240+player.position.y*18)} m`;
   }
   renderer.render(scene,camera);
 }
