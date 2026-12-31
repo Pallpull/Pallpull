@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { parseGPX, type GPXRoute } from './gpx';
+import { fetchDemGrid, sampleDemHeight, type DemGrid } from './dem';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -29,7 +30,15 @@ sun.position.set(-35, 55, 25); sun.castShadow = true; sun.shadow.mapSize.set(102
 sun.shadow.camera.left=-65;sun.shadow.camera.right=65;sun.shadow.camera.top=65;sun.shadow.camera.bottom=-65;
 scene.add(sun);
 
+let activeDemGrid: DemGrid | null = null;
+let terrainMesh: THREE.Mesh | null = null;
+const groundAnchors: { object: THREE.Object3D; x: number; z: number; offset: number }[] = [];
+let worldScale = 1;
+let routeCenterLat = 0;
+let routeCenterLon = 0;
+
 function terrainHeight(x:number,z:number):number {
+  if (activeDemGrid) return sampleDemHeight(activeDemGrid, x, z);
   const broad = 3.2*Math.sin(x*.045)*Math.cos(z*.038)+2.1*Math.sin((x+z)*.075);
   const ridge = 8*Math.exp(-Math.pow((x+z*.35-28)/22,2));
   const hill = 13*Math.exp(-((x-42)**2+(z+58)**2)/1700);
@@ -43,7 +52,7 @@ function makeTerrain(quality:string) {
   for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i);pos.setY(i,terrainHeight(x,z));}
   geo.computeVertexNormals();
   const mat=new THREE.MeshStandardMaterial({color:0x63795b,roughness:1,flatShading:true});
-  const mesh=new THREE.Mesh(geo,mat);mesh.receiveShadow=true;scene.add(mesh);
+  const mesh=new THREE.Mesh(geo,mat);mesh.receiveShadow=true;scene.add(mesh);terrainMesh=mesh;
   // distant mountain silhouettes
   for(let i=0;i<7;i++){
     const angle=i/7*Math.PI*2, radius=105+Math.random()*20;
@@ -60,9 +69,9 @@ const leafMats=[0x315b43,0x426a4a,0x536f4c].map(c=>new THREE.MeshStandardMateria
 function tree(x:number,z:number,scale=1){
   const y=terrainHeight(x,z);
   const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.16*scale,.24*scale,1.8*scale,5),trunkMat);
-  trunk.position.set(x,y+.9*scale,z);trunk.castShadow=true;scene.add(trunk);
+  trunk.position.set(x,y+.9*scale,z);trunk.castShadow=true;scene.add(trunk);groundAnchors.push({object:trunk,x,z,offset:.9*scale});
   const crown=new THREE.Mesh(new THREE.ConeGeometry(1.25*scale,3.5*scale,6),leafMats[Math.floor(Math.random()*leafMats.length)]);
-  crown.position.set(x,y+3.1*scale,z);crown.castShadow=true;scene.add(crown);
+  crown.position.set(x,y+3.1*scale,z);crown.castShadow=true;scene.add(crown);groundAnchors.push({object:crown,x,z,offset:3.1*scale});
 }
 const treeCount=260;
 for(let i=0;i<treeCount;i++){
@@ -74,8 +83,15 @@ for(let i=0;i<treeCount;i++){
 const trailPts:THREE.Vector3[]=[];
 for(let i=0;i<=100;i++){const z=24-i*1.25,x=Math.sin(i*.055)*4;trailPts.push(new THREE.Vector3(x,terrainHeight(x,z)+.13,z));}
 const trailGeo=new THREE.BufferGeometry().setFromPoints(trailPts);
-const trail=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trailPts),160,1.15,5,false),new THREE.MeshStandardMaterial({color:0x9a8768,roughness:1}));
+let trail=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trailPts),160,1.15,5,false),new THREE.MeshStandardMaterial({color:0x9a8768,roughness:1}));
 scene.add(trail);
+function refreshGroundObjects(): void {
+  for (const anchor of groundAnchors) anchor.object.position.y = terrainHeight(anchor.x, anchor.z) + anchor.offset;
+  const points = trailPts.map((point) => new THREE.Vector3(point.x, terrainHeight(point.x, point.z) + .13, point.z));
+  const oldGeometry = trail.geometry;
+  trail.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 160, 1.15, 5, false);
+  oldGeometry.dispose();
+}
 
 // Character group
 const player=new THREE.Group();scene.add(player);
@@ -91,7 +107,7 @@ player.position.set(0,terrainHeight(0,20),20);
 
 // small rocks
 const rockMat=new THREE.MeshStandardMaterial({color:0x777b70,roughness:1,flatShading:true});
-for(let i=0;i<45;i++){const x=(Math.random()-.5)*100,z=(Math.random()-.5)*130;if(Math.abs(x)<7)continue;const r=new THREE.Mesh(new THREE.DodecahedronGeometry(.35+Math.random()*1.1,0),rockMat);r.position.set(x,terrainHeight(x,z)+.3,z);r.scale.y=.55;r.rotation.set(Math.random(),Math.random(),Math.random());r.castShadow=true;scene.add(r);}
+for(let i=0;i<45;i++){const x=(Math.random()-.5)*100,z=(Math.random()-.5)*130;if(Math.abs(x)<7)continue;const r=new THREE.Mesh(new THREE.DodecahedronGeometry(.35+Math.random()*1.1,0),rockMat);r.position.set(x,terrainHeight(x,z)+.3,z);r.scale.y=.55;r.rotation.set(Math.random(),Math.random(),Math.random());r.castShadow=true;scene.add(r);groundAnchors.push({object:r,x,z,offset:.3});}
 
 const keys=new Set<string>();
 let active=false,paused=false,running=false;
@@ -135,8 +151,8 @@ function showGpxRoute(route: GPXRoute): void {
     (importedRouteMesh.material as THREE.Material).dispose();
   }
 
-  const centerLat = route.points.reduce((sum, point) => sum + point.lat, 0) / route.points.length;
-  const centerLon = route.points.reduce((sum, point) => sum + point.lon, 0) / route.points.length;
+  const centerLat = routeCenterLat;
+  const centerLon = routeCenterLon;
   const cosLat = Math.cos(centerLat * Math.PI / 180);
   const projected = route.points.map((point) => ({
     x: (point.lon - centerLon) * 111320 * cosLat,
@@ -146,7 +162,7 @@ function showGpxRoute(route: GPXRoute): void {
     (maximum, point) => Math.max(maximum, Math.abs(point.x), Math.abs(point.z)),
     1,
   );
-  const scale = 105 / extent;
+  const scale = worldScale;
   const sampled = projected.filter((_, index) =>
     index % Math.max(1, Math.ceil(projected.length / 2500)) === 0,
   );
@@ -176,8 +192,31 @@ gpxInput.addEventListener('change', async () => {
   try {
     const route = parseGPX(await file.text());
     importedRoute = route;
+    routeCenterLat = route.points.reduce((sum, point) => sum + point.lat, 0) / route.points.length;
+    routeCenterLon = route.points.reduce((sum, point) => sum + point.lon, 0) / route.points.length;
+    const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
+    const projected = route.points.map((point) => ({ x: (point.lon - routeCenterLon) * 111320 * cosLat, z: -(point.lat - routeCenterLat) * 111320 }));
+    const extent = projected.reduce((maximum, point) => Math.max(maximum, Math.abs(point.x), Math.abs(point.z)), 1);
+    worldScale = 105 / extent;
+    activeDemGrid = null;
     showGpxRoute(route);
-    gpxStatus.textContent = `Rute dimuat: ${route.name}`;
+    gpxStatus.textContent = `Rute dimuat: ${route.name} · mengambil elevasi DEM…`;
+    try {
+      activeDemGrid = await fetchDemGrid(routeCenterLat, routeCenterLon, worldScale);
+      if (terrainMesh) {
+        const position = terrainMesh.geometry.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < position.count; i += 1) position.setY(i, terrainHeight(position.getX(i), position.getZ(i)));
+        position.needsUpdate = true;
+        terrainMesh.geometry.computeVertexNormals();
+        terrainMesh.geometry.computeBoundingSphere();
+      }
+      refreshGroundObjects();
+      showGpxRoute(route);
+      gpxStatus.textContent = `Rute dimuat: ${route.name} · elevasi DEM aktif`;
+    } catch (demError) {
+      activeDemGrid = null;
+      gpxStatus.textContent = `Rute dimuat: ${route.name} · DEM tidak tersedia, memakai terrain cadangan`;
+    }
     gpxStats.innerHTML = `
       <div><b>${route.distanceKm.toFixed(2)} km</b><span>JARAK</span></div>
       <div><b>${Math.round(route.ascentM)} m</b><span>NAIK</span></div>
