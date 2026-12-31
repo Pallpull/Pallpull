@@ -1,10 +1,28 @@
 import type { GPXPoint } from './gpx';
 
+export type ImageryProvider = 'kartaview' | 'mapillary';
+
+export interface RouteImageryPhoto {
+  id: string;
+  provider: ImageryProvider;
+  latitude: number;
+  longitude: number;
+  heading: number | null;
+  capturedAt: string | null;
+  sequenceId: string | null;
+  sequenceIndex: number | null;
+  thumbnailUrl: string | null;
+  width: number | null;
+  height: number | null;
+  attribution: string | null;
+}
+
 export interface RouteImageryResult {
   configured: boolean;
   queriedLocations: number;
   kartaviewPhotos: number;
   mapillaryImages: number;
+  photos: RouteImageryPhoto[];
 }
 
 interface ProviderResponse {
@@ -44,12 +62,10 @@ function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number,
 
   let totalDistance = 0;
   for (let i = 1; i < points.length; i += 1) {
-    // Independent GPX segments must never be connected by an artificial sampling leg.
     if (segmentStartSet.has(i)) continue;
     totalDistance += distanceMeters(points[i - 1], points[i]);
   }
 
-  // Keep every segment represented when possible; reserve one slot for the final route point.
   const startBudget = Math.max(1, maximum - 1);
   const selectedStarts = segmentStarts.length <= startBudget
     ? segmentStarts
@@ -59,7 +75,6 @@ function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number,
   const selected = new Set<number>(selectedStarts);
   selected.add(points.length - 1);
 
-  // Fill remaining slots by distance, resetting no distance across separate segments.
   const interval = Math.max(spacingMeters, totalDistance / Math.max(1, maximum - 1));
   let nextSampleAt = interval;
   let travelled = 0;
@@ -75,41 +90,131 @@ function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number,
   return [...selected].sort((a, b) => a - b).slice(0, maximum).map((index) => points[index]);
 }
 
-function addUniquePhotoRecords(value: unknown, seenIds: Set<string>): number {
-  if (Array.isArray(value)) {
-    return value.reduce((added, item) => added + addUniquePhotoRecords(item, seenIds), 0);
-  }
-  if (!value || typeof value !== 'object') return 0;
-  const record = value as Record<string, unknown>;
-  const id = record.id;
-  if (typeof id === 'string' || typeof id === 'number') {
-    const key = String(id);
-    if (seenIds.has(key)) return 0;
-    seenIds.add(key);
-    return 1;
-  }
-  let added = 0;
-  for (const key of ['data', 'result', 'results', 'photos', 'photo', 'items', 'response']) {
-    if (record[key] !== undefined) added += addUniquePhotoRecords(record[key], seenIds);
-  }
-  return added;
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
 }
 
-/** Queries public KartaView imagery around a bounded sample of the imported GPX route. */
+function firstValue(record: Record<string, unknown>, keys: string[]): unknown {
+  for (const key of keys) {
+    const value = record[key];
+    if (value !== undefined && value !== null && value !== '') return value;
+  }
+  return null;
+}
+
+function finiteNumber(value: unknown): number | null {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (String(value).trim() === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function safeHttpsUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeHeading(value: unknown): number | null {
+  const heading = finiteNumber(value);
+  return heading === null ? null : ((heading % 360) + 360) % 360;
+}
+
+function coordinatesFrom(record: Record<string, unknown>, provider: ImageryProvider): { latitude: number; longitude: number } | null {
+  const geometry = asRecord(firstValue(record, ['computed_geometry', 'geometry']));
+  const coordinates = geometry && Array.isArray(geometry.coordinates) ? geometry.coordinates : null;
+  let latitude: number | null = null;
+  let longitude: number | null = null;
+
+  if (coordinates && coordinates.length >= 2) {
+    longitude = finiteNumber(coordinates[0]);
+    latitude = finiteNumber(coordinates[1]);
+  } else if (provider === 'kartaview') {
+    latitude = finiteNumber(firstValue(record, ['lat', 'latitude']));
+    longitude = finiteNumber(firstValue(record, ['lng', 'lon', 'longitude']));
+  }
+
+  if (latitude === null || longitude === null || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    return null;
+  }
+  return { latitude, longitude };
+}
+
+function normalizePhoto(record: Record<string, unknown>, provider: ImageryProvider): RouteImageryPhoto | null {
+  const rawId = firstValue(record, ['id', 'photoId', 'photo_id']);
+  const coordinates = coordinatesFrom(record, provider);
+  if ((typeof rawId !== 'string' && typeof rawId !== 'number') || !coordinates) return null;
+
+  const creator = asRecord(record.creator);
+  const attributionValue = firstValue(record, ['username', 'userName', 'creator_name', 'attribution'])
+    ?? (creator ? firstValue(creator, ['username', 'name', 'id']) : null);
+
+  const sequence = firstValue(record, ['sequence', 'sequenceId', 'sequence_id']);
+  const sequenceRecord = asRecord(sequence);
+  const sequenceId = sequenceRecord
+    ? firstValue(sequenceRecord, ['id', 'sequence_id'])
+    : sequence;
+  const sequenceIndex = finiteNumber(firstValue(record, ['sequenceIndex', 'sequence_index', 'sequence_index_in_sequence']));
+
+  return {
+    id: String(rawId),
+    provider,
+    ...coordinates,
+    heading: normalizeHeading(firstValue(record, ['computed_compass_angle', 'compass_angle', 'heading', 'direction'])),
+    capturedAt: (() => {
+      const value = firstValue(record, ['captured_at', 'shotDate', 'shot_date', 'capturedAt']);
+      return typeof value === 'string' || typeof value === 'number' ? String(value) : null;
+    })(),
+    sequenceId: sequenceId === null ? null : String(sequenceId),
+    sequenceIndex,
+    thumbnailUrl: safeHttpsUrl(firstValue(record, ['thumb_256_url', 'thumb_url', 'thumbnail_url', 'fileurl', 'image_url'])),
+    width: finiteNumber(record.width),
+    height: finiteNumber(record.height),
+    attribution: attributionValue === null ? null : String(attributionValue),
+  };
+}
+
+function collectPhotos(value: unknown, provider: ImageryProvider, output: RouteImageryPhoto[], seen: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectPhotos(item, provider, output, seen);
+    return;
+  }
+  const record = asRecord(value);
+  if (!record) return;
+
+  const photo = normalizePhoto(record, provider);
+  if (photo) {
+    const key = provider + ':' + photo.id;
+    if (!seen.has(key)) {
+      seen.add(key);
+      output.push(photo);
+    }
+    return;
+  }
+
+  for (const key of ['data', 'result', 'results', 'photos', 'photo', 'items', 'response']) {
+    if (record[key] !== undefined) collectPhotos(record[key], provider, output, seen);
+  }
+}
+
+/** Queries public imagery around a bounded sample of the imported GPX route. */
 export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices: number[] = [0]): Promise<RouteImageryResult> {
   const baseUrl = await getApiBaseUrl();
   if (!baseUrl || points.length < 2) {
-    return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0 };
+    return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0, photos: [] };
   }
 
   const samples = sampleRoute(points, 1000, 12, segmentStartIndices);
-  let kartaviewPhotos = 0;
-  let mapillaryImages = 0;
-  const kartaviewPhotoIds = new Set<string>();
-  const mapillaryImageIds = new Set<string>();
+  const photos: RouteImageryPhoto[] = [];
+  const seen = new Set<string>();
   let queriedLocations = 0;
 
-  // Keep provider load modest: at most 24 locations, requested sequentially.
   for (const point of samples) {
     const url = new URL('/api/kartaview/nearby', baseUrl);
     url.searchParams.set('lat', String(point.lat));
@@ -120,13 +225,12 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
       if (!response.ok) continue;
       const result = await response.json() as ProviderResponse;
       queriedLocations += 1;
-      kartaviewPhotos += addUniquePhotoRecords(result.data, kartaviewPhotoIds);
+      collectPhotos(result.data, 'kartaview', photos, seen);
     } catch {
       // One unavailable location must not stop the remaining route lookups.
     }
   }
 
-  // Query Mapillary with small bounding boxes; its token remains server-side.
   for (const point of samples) {
     const halfLat = 0.004;
     const halfLon = 0.004 / Math.max(0.2, Math.cos(point.lat * Math.PI / 180));
@@ -143,11 +247,17 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
       if (!response.ok) continue;
       const result = await response.json() as ProviderResponse;
       queriedLocations += 1;
-      mapillaryImages += addUniquePhotoRecords(result.data, mapillaryImageIds);
+      collectPhotos(result.data, 'mapillary', photos, seen);
     } catch {
       // Keep KartaView results if Mapillary is unavailable.
     }
   }
 
-  return { configured: true, queriedLocations, kartaviewPhotos, mapillaryImages };
+  return {
+    configured: true,
+    queriedLocations,
+    kartaviewPhotos: photos.filter((photo) => photo.provider === 'kartaview').length,
+    mapillaryImages: photos.filter((photo) => photo.provider === 'mapillary').length,
+    photos: photos.slice(0, 100),
+  };
 }
