@@ -35,34 +35,44 @@ function distanceMeters(a: GPXPoint, b: GPXPoint): number {
 }
 
 function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number, segmentStartIndices: number[] = [0]): GPXPoint[] {
-  if (points.length === 0) return [];
-  const segmentStarts = new Set(segmentStartIndices);
+  if (points.length === 0 || maximum <= 0) return [];
+  const segmentStarts = [...new Set(segmentStartIndices)]
+    .filter((index) => Number.isInteger(index) && index >= 0 && index < points.length)
+    .sort((a, b) => a - b);
+  if (!segmentStarts.includes(0)) segmentStarts.unshift(0);
+  const segmentStartSet = new Set(segmentStarts);
+
   let totalDistance = 0;
   for (let i = 1; i < points.length; i += 1) {
     // Independent GPX segments must never be connected by an artificial sampling leg.
-    if (segmentStarts.has(i)) continue;
+    if (segmentStartSet.has(i)) continue;
     totalDistance += distanceMeters(points[i - 1], points[i]);
   }
 
-  // Spread a bounded set of samples across the entire route, not only its first kilometres.
+  // Keep every segment represented when possible; reserve one slot for the final route point.
+  const startBudget = Math.max(1, maximum - 1);
+  const selectedStarts = segmentStarts.length <= startBudget
+    ? segmentStarts
+    : Array.from({ length: startBudget }, (_, i) =>
+      segmentStarts[Math.round(i * (segmentStarts.length - 1) / Math.max(1, startBudget - 1))],
+    );
+  const selected = new Set<number>(selectedStarts);
+  selected.add(points.length - 1);
+
+  // Fill remaining slots by distance, resetting no distance across separate segments.
   const interval = Math.max(spacingMeters, totalDistance / Math.max(1, maximum - 1));
-  const samples: GPXPoint[] = [points[0]];
   let nextSampleAt = interval;
   let travelled = 0;
-
-  for (let i = 1; i < points.length; i += 1) {
-    if (segmentStarts.has(i)) continue;
+  for (let i = 1; i < points.length && selected.size < maximum; i += 1) {
+    if (segmentStartSet.has(i)) continue;
     travelled += distanceMeters(points[i - 1], points[i]);
-    if (travelled >= nextSampleAt && samples.length < maximum - 1) {
-      samples.push(points[i]);
+    if (travelled >= nextSampleAt && !selected.has(i)) {
+      selected.add(i);
       nextSampleAt = travelled + interval;
     }
   }
 
-  if (samples[samples.length - 1] !== points[points.length - 1] && samples.length < maximum) {
-    samples.push(points[points.length - 1]);
-  }
-  return samples;
+  return [...selected].sort((a, b) => a - b).slice(0, maximum).map((index) => points[index]);
 }
 
 function addUniquePhotoRecords(value: unknown, seenIds: Set<string>): number {
