@@ -23,6 +23,52 @@ interface OverpassElement {
 }
 interface OverpassResponse { elements?: OverpassElement[]; }
 
+const RING_ENDPOINT_TOLERANCE = 1e-7;
+
+function samePoint(a: OsmPoint, b: OsmPoint): boolean {
+  return Math.abs(a.lat - b.lat) <= RING_ENDPOINT_TOLERANCE
+    && Math.abs(a.lon - b.lon) <= RING_ENDPOINT_TOLERANCE;
+}
+
+export function assembleRings(segments: OsmPoint[][]): OsmPoint[][] {
+  const pending = segments.filter((segment) => segment.length >= 2).map((segment) => [...segment]);
+  const rings: OsmPoint[][] = [];
+  while (pending.length) {
+    const ring = pending.shift()!;
+    let changed = true;
+    while (changed && !samePoint(ring[0], ring[ring.length - 1])) {
+      changed = false;
+      for (let i = 0; i < pending.length; i += 1) {
+        const next = pending[i], first = ring[0], last = ring[ring.length - 1];
+        const start = next[0], end = next[next.length - 1];
+        if (samePoint(last, start)) ring.push(...next.slice(1));
+        else if (samePoint(last, end)) ring.push(...next.slice(0, -1).reverse());
+        else if (samePoint(first, end)) ring.unshift(...next.slice(0, -1));
+        else if (samePoint(first, start)) ring.unshift(...next.slice(1).reverse());
+        else continue;
+        pending.splice(i, 1);
+        changed = true;
+        break;
+      }
+    }
+    if (ring.length >= 4 && samePoint(ring[0], ring[ring.length - 1])) rings.push(ring);
+  }
+  return rings;
+}
+
+export function assembleRelationAreas(elements: OverpassElement[]): OsmArea[] {
+  const areas: OsmArea[] = [];
+  for (const relation of elements.filter((item) => item.type === 'relation' && item.members?.length)) {
+    const members = relation.members!.filter((member) => member.type === 'way' && member.geometry?.length);
+    const outer = assembleRings(members.filter((member) => member.role !== 'inner').map((member) => member.geometry!));
+    const inner = assembleRings(members.filter((member) => member.role === 'inner').map((member) => member.geometry!));
+    if (outer.length) areas.push({ id: relation.id, tags: relation.tags ?? {}, outer, inner, memberWayIds: members.map((member) => member.ref) });
+  }
+  return areas.slice(0, 250);
+}
+
+
+
 export async function fetchOsmWays(south: number, west: number, north: number, east: number, signal?: AbortSignal): Promise<OsmData> {
   const bbox = `(${south},${west},${north},${east})`;
   const query = `[out:json][timeout:25];(
@@ -60,35 +106,7 @@ export async function fetchOsmWays(south: number, west: number, north: number, e
       const nodes = elements.filter((item) => item.type === 'node' && Number.isFinite(item.lat) && Number.isFinite(item.lon))
         .slice(0, 700).map((item) => ({ id: item.id, lat: item.lat!, lon: item.lon!, tags: item.tags ?? {} }));
       const areas: OsmArea[] = [];
-      const closeRings = (segments: OsmPoint[][]): OsmPoint[][] => {
-        const pending = segments.filter((segment) => segment.length >= 2).map((segment) => [...segment]);
-        const rings: OsmPoint[][] = [];
-        while (pending.length) {
-          const ring = pending.shift()!;
-          let changed = true;
-          while (changed && (ring[0].lat !== ring[ring.length - 1].lat || ring[0].lon !== ring[ring.length - 1].lon)) {
-            changed = false;
-            for (let i = 0; i < pending.length; i += 1) {
-              const next = pending[i], first = ring[0], last = ring[ring.length - 1];
-              const start = next[0], end = next[next.length - 1];
-              if (last.lat === start.lat && last.lon === start.lon) ring.push(...next.slice(1));
-              else if (last.lat === end.lat && last.lon === end.lon) ring.push(...next.slice(0, -1).reverse());
-              else if (first.lat === end.lat && first.lon === end.lon) ring.unshift(...next.slice(0, -1));
-              else if (first.lat === start.lat && first.lon === start.lon) ring.unshift(...next.slice(1).reverse());
-              else continue;
-              pending.splice(i, 1); changed = true; break;
-            }
-          }
-          if (ring.length >= 4 && ring[0].lat === ring[ring.length - 1].lat && ring[0].lon === ring[ring.length - 1].lon) rings.push(ring);
-        }
-        return rings;
-      };
-      for (const relation of elements.filter((item) => item.type === 'relation' && item.members?.length)) {
-        const members = relation.members!.filter((member) => member.type === 'way' && member.geometry?.length);
-        const outer = closeRings(members.filter((member) => member.role !== 'inner').map((member) => member.geometry!));
-        const inner = closeRings(members.filter((member) => member.role === 'inner').map((member) => member.geometry!));
-        if (outer.length) areas.push({ id: relation.id, tags: relation.tags ?? {}, outer, inner, memberWayIds: members.map((member) => member.ref) });
-      }
+      const areas = assembleRelationAreas(elements);
       return { ways, nodes, areas: areas.slice(0, 250) };
     } catch (error) { if (signal?.aborted) throw error; lastError = error; }
   }
