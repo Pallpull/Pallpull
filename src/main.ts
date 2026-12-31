@@ -122,16 +122,55 @@ function terrainHeight(x:number,z:number):number {
   const hill = 13*Math.exp(-((x-42)**2+(z+58)**2)/1700);
   return broad+ridge+hill-2;
 }
+function terrainVertexColor(x: number, z: number): THREE.Color {
+  const step = 1.15;
+  const dx = (terrainHeight(x + step, z) - terrainHeight(x - step, z)) / (step * 2);
+  const dz = (terrainHeight(x, z + step) - terrainHeight(x, z - step)) / (step * 2);
+  const slope = Math.hypot(dx, dz);
+  const height = terrainHeight(x, z);
+  const grass = new THREE.Color(0x63795b);
+  const alpine = new THREE.Color(0x777d69);
+  const exposedRock = new THREE.Color(0x77756b);
+  const highBlend = THREE.MathUtils.smoothstep(height, 5, 18) * 0.48;
+  const rockBlend = THREE.MathUtils.smoothstep(slope, 0.32, 0.9);
+  return grass.lerp(alpine, highBlend).lerp(exposedRock, rockBlend);
+}
+
+function updateTerrainGeometry(): void {
+  if (!terrainMesh) return;
+  const geometry = terrainMesh.geometry;
+  const position = geometry.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) {
+    const x = position.getX(i), z = position.getZ(i);
+    position.setY(i, terrainHeight(x, z));
+    const color = terrainVertexColor(x, z);
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  position.needsUpdate = true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+}
+
 function makeTerrain(quality:string) {
-  const segments = quality==='low'?90:quality==='high'?190:135;
+  const segments = quality==='low'?96:quality==='high'?210:165;
   const geo = new THREE.PlaneGeometry(240,240,segments,segments);
   geo.rotateX(-Math.PI/2);
   const pos=geo.attributes.position;
   for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i);pos.setY(i,terrainHeight(x,z));}
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i += 1) {
+    const color = terrainVertexColor(pos.getX(i), pos.getZ(i));
+    colors[i * 3] = color.r; colors[i * 3 + 1] = color.g; colors[i * 3 + 2] = color.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mat=new THREE.MeshStandardMaterial({color:0x63795b,roughness:1,flatShading:true});
+  const mat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:1,flatShading:true});
   const mesh=new THREE.Mesh(geo,mat);mesh.receiveShadow=true;scene.add(mesh);terrainMesh=mesh;
-  // distant mountain silhouettes
+  // Distant mountain silhouettes provide a layered skyline beyond the DEM tile.
   for(let i=0;i<7;i++){
     const angle=i/7*Math.PI*2, radius=105+Math.random()*20;
     const h=24+Math.random()*24;
@@ -469,14 +508,8 @@ gpxInput.addEventListener('change', async () => {
     showGpxRoute(route);
     gpxStatus.textContent = `Rute dimuat: ${route.name} · mengambil elevasi DEM…`;
     try {
-      activeDemGrid = await fetchDemGrid(routeCenterLat, routeCenterLon, worldScale);
-      if (terrainMesh) {
-        const position = terrainMesh.geometry.attributes.position as THREE.BufferAttribute;
-        for (let i = 0; i < position.count; i += 1) position.setY(i, terrainHeight(position.getX(i), position.getZ(i)));
-        position.needsUpdate = true;
-        terrainMesh.geometry.computeVertexNormals();
-        terrainMesh.geometry.computeBoundingSphere();
-      }
+      activeDemGrid = await fetchDemGrid(routeCenterLat, routeCenterLon, worldScale, extent * 1.1);
+      updateTerrainGeometry();
       refreshGroundObjects();
       showGpxRoute(route);
       gpxStatus.textContent = `Rute dimuat: ${route.name} · elevasi DEM aktif`;
