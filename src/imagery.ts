@@ -64,7 +64,7 @@ function distanceMeters(a: GPXPoint, b: GPXPoint): number {
   return 12_742_000 * Math.asin(Math.sqrt(h));
 }
 
-function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number, segmentStartIndices: number[] = [0]): GPXPoint[] {
+export function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number, segmentStartIndices: number[] = [0]): GPXPoint[] {
   if (points.length === 0 || maximum <= 0) return [];
   const segmentStarts = [...new Set(segmentStartIndices)]
     .filter((index) => Number.isInteger(index) && index >= 0 && index < points.length)
