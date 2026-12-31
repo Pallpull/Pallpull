@@ -78,6 +78,31 @@ export default {
         return json({ provider: 'kartaview', fetchedAt: new Date().toISOString(), data }, 200, allowedOrigin);
       }
 
+      if (url.pathname === '/api/mapillary/features') {
+        if (!env.MAPILLARY_ACCESS_TOKEN) {
+          return json({ error: 'Mapillary is not configured on the server.' }, 503, allowedOrigin);
+        }
+        const bboxRaw = url.searchParams.get('bbox');
+        if (!bboxRaw) return json({ error: 'bbox=west,south,east,north is required.' }, 400, allowedOrigin);
+        const bbox = bboxRaw.split(',').map(Number);
+        if (bbox.length !== 4 || bbox.some((value) => !Number.isFinite(value))) {
+          return json({ error: 'Invalid bbox.' }, 400, allowedOrigin);
+        }
+        const [west, south, east, north] = bbox;
+        if (west < -180 || east > 180 || south < -90 || north > 90 || west >= east || south >= north ||
+            (east - west) * (north - south) >= MAX_MAPILLARY_BBOX_AREA) {
+          return json({ error: 'Bounding box is invalid or too large; split the route into smaller areas.' }, 400, allowedOrigin);
+        }
+        const upstreamUrl = new URL('https://graph.mapillary.com/map_features');
+        upstreamUrl.searchParams.set('bbox', bbox.join(','));
+        upstreamUrl.searchParams.set('limit', '2000');
+        upstreamUrl.searchParams.set('fields', 'id,object_type,object_value,geometry,first_seen_at,last_seen_at');
+        const data = await upstream(upstreamUrl, {
+          Authorization: `OAuth ${env.MAPILLARY_ACCESS_TOKEN}`,
+        });
+        return json({ provider: 'mapillary-features', fetchedAt: new Date().toISOString(), data }, 200, allowedOrigin);
+      }
+
       if (url.pathname === '/api/mapillary/images') {
         if (!env.MAPILLARY_ACCESS_TOKEN) {
           return json({ error: 'Mapillary is not configured on the server.' }, 503, allowedOrigin);
