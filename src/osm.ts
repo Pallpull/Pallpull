@@ -105,9 +105,8 @@ export async function fetchOsmWays(south: number, west: number, north: number, e
         .slice(0, 1800).map((item) => ({ id: item.id, tags: item.tags ?? {}, geometry: item.geometry ?? [] }));
       const nodes = elements.filter((item) => item.type === 'node' && Number.isFinite(item.lat) && Number.isFinite(item.lon))
         .slice(0, 700).map((item) => ({ id: item.id, lat: item.lat!, lon: item.lon!, tags: item.tags ?? {} }));
-      const areas: OsmArea[] = [];
       const areas = assembleRelationAreas(elements);
-      return { ways, nodes, areas: areas.slice(0, 250) };
+      return { ways, nodes, areas };
     } catch (error) { if (signal?.aborted) throw error; lastError = error; }
   }
   throw lastError;
