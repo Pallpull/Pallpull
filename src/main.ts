@@ -472,7 +472,7 @@ gpxInput.addEventListener('change', async () => {
   }
 });
 
-function start(){active=true;function start(){active=true;paused=false;startScreen.classList.add('hidden');pauseLayer.classList.add('hidden');hud.classList.remove('hidden');pauseButton.classList.remove('hidden');if(innerWidth<800)touchControls.classList.remove('hidden');}
+function start(){active=true;paused=false;startScreen.classList.add('hidden');pauseLayer.classList.add('hidden');hud.classList.remove('hidden');pauseButton.classList.remove('hidden');if(innerWidth<800)touchControls.classList.remove('hidden');}
 function pause(){if(!active)return;paused=true;pauseLayer.classList.remove('hidden');}
 function resume(){paused=false;pauseLayer.classList.add('hidden');}
 document.querySelector('#play')!.addEventListener('click',start);
@@ -501,7 +501,6 @@ function animate(){
     if(keys.has('a')||keys.has('arrowleft'))x-=1;if(keys.has('d')||keys.has('arrowright'))x+=1;
     if(keys.has('w')||keys.has('arrowup'))z-=1;if(keys.has('s')||keys.has('arrowdown'))z+=1;
     const len=Math.hypot(x,z);if(len>1){x/=len;z/=len;}
-    const sprint=running||keys.has('shift'),speed=sprint?8.2:4.4;
     const gear = gearStats();
     stamina = Math.min(stamina, gear.maxStamina);
     const sprintRequested = running || keys.has('shift');
