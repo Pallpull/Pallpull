@@ -316,7 +316,7 @@ function renderGpxProfile(route: GPXRoute): void {
 
 const OSM_CHUNK_SIZE = 48;
 const OSM_KEEP_RADIUS = 1;
-const osmChunkCache = new Map<string, import('./osm').OsmWay[]>();
+const osmChunkCache = new Map<string, import('./osm').OsmData>();
 const activeOsmChunks = new Map<string, THREE.Group>();
 let osmChunkQueue: { x: number; z: number; key: string }[] = [];
 let osmChunkBusy = false;
@@ -352,13 +352,13 @@ function worldToGeo(x: number, z: number): { lat: number; lon: number } {
   };
 }
 
-function renderOsmChunk(ways: import('./osm').OsmWay[]): THREE.Group {
+function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
   const group = new THREE.Group();
   const toWorld = (point: { lat: number; lon: number }) => ({
     x: (point.lon - routeCenterLon) * 111320 * Math.cos(routeCenterLat * Math.PI / 180) * worldScale,
     z: -(point.lat - routeCenterLat) * 111320 * worldScale,
   });
-  for (const way of ways) {
+  for (const way of data.ways) {
     const tags = way.tags;
     const isClosed = way.geometry.length > 3 &&
       way.geometry[0].lat === way.geometry[way.geometry.length - 1].lat &&
@@ -370,6 +370,7 @@ function renderOsmChunk(ways: import('./osm').OsmWay[]): THREE.Group {
       tags.natural === 'heath' || tags.landuse === 'forest' ||
       tags.landuse === 'grass' || tags.landuse === 'meadow' || tags.landuse === 'orchard';
     const isBuilding = Boolean(tags.building);
+    const isBarrierLine = ['fence', 'wall', 'handrail', 'guard_rail', 'retaining_wall', 'chain', 'cable_barrier', 'barrier_board'].includes(tags.barrier ?? '');
     if (isClosed && (isGreen || isBuilding)) {
       const shape = new THREE.Shape();
       shape.moveTo(points[0].x, -points[0].z);
@@ -385,6 +386,23 @@ function renderOsmChunk(ways: import('./osm').OsmWay[]): THREE.Group {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.y = averageY + (isBuilding ? 0.16 : 0.04);
       group.add(mesh);
+    } else if (points.length >= 2 && isBarrierLine) {
+      const vertices = points.map((point) => new THREE.Vector3(point.x, terrainHeight(point.x, point.z) + 0.62, point.z));
+      const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
+      group.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0x786b59, transparent: true, opacity: 0.95 })));
+      if (tags.barrier === 'fence' || tags.barrier === 'guard_rail' || tags.barrier === 'handrail') {
+        for (let i = 0; i < points.length - 1; i += 1) {
+          const a = points[i], b = points[i + 1];
+          const length = Math.hypot(b.x - a.x, b.z - a.z);
+          const count = Math.max(1, Math.ceil(length / 3));
+          for (let j = 0; j <= count; j += 1) {
+            const t = j / count, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.15, 0.11), new THREE.MeshStandardMaterial({ color: 0x62594b, roughness: 0.9 }));
+            post.position.set(x, terrainHeight(x, z) + 0.58, z);
+            group.add(post);
+          }
+        }
+      }
     } else if (points.length >= 2 && (isWater || isPath)) {
       const vertices = points.map((point) => new THREE.Vector3(
         point.x, terrainHeight(point.x, point.z) + (isWater ? 0.24 : 0.19), point.z,
@@ -394,6 +412,33 @@ function renderOsmChunk(ways: import('./osm').OsmWay[]): THREE.Group {
       group.add(new THREE.Line(geometry, new THREE.LineBasicMaterial({
         color, transparent: true, opacity: isWater ? 0.92 : 0.8,
       })));
+    }
+  }
+  for (const node of data.nodes) {
+    const point = toWorld(node);
+    const y = terrainHeight(point.x, point.z);
+    const tags = node.tags;
+    const barrier = tags.barrier ?? '';
+    const info = tags.information ?? '';
+    const isGuide = info === 'guidepost' || info === 'post' || tags.tourism === 'information';
+    if (barrier === 'bollard' || barrier === 'block') {
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, barrier === 'block' ? 0.65 : 0.9, 7), new THREE.MeshStandardMaterial({ color: barrier === 'block' ? 0x77736b : 0x5d625e, roughness: 0.85 }));
+      bollard.position.set(point.x, y + (barrier === 'block' ? 0.33 : 0.45), point.z);
+      group.add(bollard);
+    } else if (barrier === 'bar' || barrier === 'gate' || barrier === 'lift_gate' || barrier === 'swing_gate' || barrier === 'entrance') {
+      const postMaterial = new THREE.MeshStandardMaterial({ color: 0x514b40, roughness: 0.8 });
+      const beamMaterial = new THREE.MeshStandardMaterial({ color: barrier === 'lift_gate' || barrier === 'bar' ? 0xd6c5a0 : 0x6f604a, roughness: 0.75 });
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.35, 0.16), postMaterial);
+      post.position.set(point.x, y + 0.68, point.z);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.13, 0.13), beamMaterial);
+      beam.position.set(point.x, y + 1.12, point.z);
+      group.add(post, beam);
+    } else if (isGuide || info === 'board' || info === 'map' || info === 'route_marker' || info === 'trail_blaze') {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.75, 6), new THREE.MeshStandardMaterial({ color: 0x62503a, roughness: 0.9 }));
+      pole.position.set(point.x, y + 0.88, point.z);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(info === 'board' || info === 'map' ? 1.05 : 0.8, 0.52, 0.09), new THREE.MeshStandardMaterial({ color: info === 'route_marker' || info === 'trail_blaze' ? 0xc4d18a : 0x9b8158, roughness: 0.85 }));
+      board.position.set(point.x, y + 1.55, point.z);
+      group.add(pole, board);
     }
   }
   return group;
@@ -406,22 +451,22 @@ async function pumpOsmChunkQueue(generation: number): Promise<void> {
     while (osmChunkQueue.length && generation === osmChunkGeneration) {
       const chunk = osmChunkQueue.shift()!;
       if (activeOsmChunks.has(chunk.key)) continue;
-      let ways = osmChunkCache.get(chunk.key);
-      if (!ways) {
+      let osmData = osmChunkCache.get(chunk.key);
+      if (!osmData) {
         const min = worldToGeo(chunk.x * OSM_CHUNK_SIZE, chunk.z * OSM_CHUNK_SIZE);
         const max = worldToGeo((chunk.x + 1) * OSM_CHUNK_SIZE, (chunk.z + 1) * OSM_CHUNK_SIZE);
         const south = Math.min(min.lat, max.lat), north = Math.max(min.lat, max.lat);
         const west = Math.min(min.lon, max.lon), east = Math.max(min.lon, max.lon);
         try {
-          ways = await fetchOsmWays(south, west, north, east);
+          osmData = await fetchOsmWays(south, west, north, east);
           if (generation !== osmChunkGeneration) break;
-          osmChunkCache.set(chunk.key, ways);
+          osmChunkCache.set(chunk.key, osmData);
         } catch {
           continue;
         }
       }
       if (generation !== osmChunkGeneration) break;
-      const group = renderOsmChunk(ways);
+      const group = renderOsmChunk(osmData);
       activeOsmChunks.set(chunk.key, group);
       scene.add(group);
     }
@@ -521,57 +566,11 @@ function showGpxRoute(route: GPXRoute): void {
       routeMaterial,
     ));
   }
-  // Visible route checkpoints make long imported trails easier to follow.
-  const checkpointMaterial = new THREE.MeshStandardMaterial({
-    color: 0xb9e879, emissive: 0x526f24, emissiveIntensity: 0.75, roughness: 0.55,
-  });
-  const checkpointRingMaterial = new THREE.MeshStandardMaterial({
-    color: 0xd9f3a1, emissive: 0x6a8b32, emissiveIntensity: 0.55, roughness: 0.45,
-  });
-  const finishMaterial = new THREE.MeshStandardMaterial({
-    color: 0xf0a45b, emissive: 0x8a3c17, emissiveIntensity: 0.8, roughness: 0.5,
-  });
-  const checkpointSpacing = Math.max(500, (route.distanceKm * 1000) / 30);
-  const segmentStartSet = new Set(route.segmentStartIndices);
-  let routeMeters = 0;
-  let nextCheckpoint = checkpointSpacing;
-  for (let i = 0; i < projected.length; i += 1) {
-    if (i > 0 && !segmentStartSet.has(i)) {
-      routeMeters += Math.hypot(projected[i].x - projected[i - 1].x, projected[i].z - projected[i - 1].z);
-    }
-    if (routeMeters >= nextCheckpoint && i < projected.length - 1) {
-      const x = projected[i].x * scale;
-      const z = projected[i].z * scale;
-      const y = terrainHeight(x, z);
-      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.12, 2.1, 6), checkpointMaterial);
-      beacon.position.set(x, y + 1.05, z);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.09, 6, 16), checkpointRingMaterial);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(x, y + 0.18, z);
-      routeGroup.add(beacon, ring);
-      nextCheckpoint += checkpointSpacing;
-    }
-  }
-  const finishPoint = projected[projected.length - 1];
-  if (finishPoint) {
-    const x = finishPoint.x * scale;
-    const z = finishPoint.z * scale;
-    const y = terrainHeight(x, z);
-    const finish = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.18, 3.2, 6), finishMaterial);
-    finish.position.set(x, y + 1.6, z);
-    const finishRing = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.13, 7, 18), finishMaterial);
-    finishRing.rotation.x = Math.PI / 2;
-    finishRing.position.set(x, y + 0.2, z);
-    routeGroup.add(finish, finishRing);
-  }
   if (routeGroup.children.length) {
     importedRouteMesh = routeGroup;
     scene.add(importedRouteMesh);
   } else {
     routeMaterial.dispose();
-    checkpointMaterial.dispose();
-    checkpointRingMaterial.dispose();
-    finishMaterial.dispose();
   }
 }
 
