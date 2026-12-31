@@ -13,6 +13,7 @@ const touchControls = document.querySelector<HTMLDivElement>('#touch-controls')!
 const pauseButton = document.querySelector<HTMLButtonElement>('#pause-button')!;
 const elevationLabel = document.querySelector<HTMLElement>('#elevation')!;
 const routeProgressLabel = document.querySelector<HTMLElement>('#route-progress')!;
+const routeStatusLabel = document.querySelector<HTMLElement>('#route-status')!;
 const staminaFill = document.querySelector<HTMLElement>('#stamina-fill')!;
 const staminaValue = document.querySelector<HTMLElement>('#stamina-value')!;
 const weatherLabel = document.querySelector<HTMLElement>('#weather-label')!;
@@ -290,6 +291,7 @@ let routeWorldCumulative: number[] = [];
 let routeProgressDistance = 0;
 let routeProgressIndex = 0;
 let routeCompleted = false;
+let routeOffPath = false;
 
 function renderGpxProfile(route: GPXRoute): void {
   if (route.minElevationM === null || route.maxElevationM === null) {
@@ -509,12 +511,16 @@ function prepareRouteProgress(route: GPXRoute): void {
   routeProgressDistance = 0;
   routeProgressIndex = 0;
   routeCompleted = false;
+  routeOffPath = false;
+  routeStatusLabel.textContent = 'DI JALUR';
   routeProgressLabel.textContent = '0% · menunggu mulai';
 }
 
 function updateRouteProgress(): void {
   if (!importedRoute || routeWorldPoints.length < 2) {
     routeProgressLabel.textContent = 'BEBAS';
+    routeStatusLabel.textContent = '';
+    routeOffPath = false;
     return;
   }
   const route = importedRoute;
@@ -552,6 +558,12 @@ function updateRouteProgress(): void {
   const totalWorldDistance = routeWorldCumulative[routeWorldCumulative.length - 1] || 1;
   const progress = THREE.MathUtils.clamp(routeProgressDistance / totalWorldDistance, 0, 1);
   const remainingKm = route.distanceKm * (1 - progress);
+  const distanceToRouteMeters = Math.sqrt(bestDistanceSq) / totalWorldDistance * route.distanceKm * 1000;
+  if (!routeOffPath && distanceToRouteMeters > 25) routeOffPath = true;
+  else if (routeOffPath && distanceToRouteMeters < 18) routeOffPath = false;
+  routeStatusLabel.textContent = routeOffPath
+    ? `DI LUAR JALUR · ${Math.round(distanceToRouteMeters)} m`
+    : 'DI JALUR';
   const endPoint = routeWorldPoints[routeWorldPoints.length - 1];
   const distanceToFinish = Math.hypot(px - endPoint.x, pz - endPoint.z);
 
@@ -562,6 +574,7 @@ function updateRouteProgress(): void {
   routeProgressLabel.textContent = routeCompleted
     ? 'RUTE SELESAI'
     : `${Math.round(progress * 100)}% · ${remainingKm.toFixed(2)} km tersisa`;
+  if (routeCompleted) routeStatusLabel.textContent = 'FINISH';
 }
 
 gpxInput.addEventListener('change', async () => {
