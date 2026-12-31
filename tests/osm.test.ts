@@ -20,6 +20,7 @@ test('accepts tiny endpoint rounding differences but discards incomplete rings',
     [p(0, 0), p(0, 1)],
     [p(1, 1), p(1, 0)],
     [p(0, 1.00000004), p(1, 1)],
+    [p(1, 0), p(0, 0)],
     [p(4, 4), p(4, 5)],
   ]);
   assert.equal(rings.length, 1);
