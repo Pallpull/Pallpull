@@ -214,7 +214,9 @@ function refreshGroundObjects(): void {
 }
 
 // Character group
-const player=new THREE.Group();scene.add(player);
+const player=new THREE.Group();
+player.rotation.order = 'YXZ';
+scene.add(player);
 const bodyMat=new THREE.MeshStandardMaterial({color:0xd45a36,roughness:.85,flatShading:true});
 const darkMat=new THREE.MeshStandardMaterial({color:0x263a34,roughness:1});
 const skinMat=new THREE.MeshStandardMaterial({color:0xc98f6c,roughness:1});
@@ -1189,6 +1191,13 @@ function animate(){
       player.position.x+=x*speed*dt;
       player.position.z+=z*speed*dt;
       player.rotation.y=Math.atan2(-x,-z);
+      // Align the runner's body with the local terrain plane while preserving heading.
+      const sideSlope = (-gradientX * z + gradientZ * x) / len;
+      const targetGroundPitch = THREE.MathUtils.clamp(Math.atan(slopeAlongTravel), -0.28, 0.28);
+      const targetGroundRoll = THREE.MathUtils.clamp(Math.atan(sideSlope), -0.22, 0.22);
+      const groundAlignAlpha = 1 - Math.exp(-5.5 * dt);
+      player.rotation.x += (targetGroundPitch - player.rotation.x) * groundAlignAlpha;
+      player.rotation.z += (targetGroundRoll - player.rotation.z) * groundAlignAlpha;
       const cadence = sprint ? (downhill ? 15.5 : uphill ? 12 : 13.5)
         : (downhill ? 9.2 : uphill ? 7 : 8);
       walkTime+=dt*cadence;
@@ -1216,6 +1225,8 @@ function animate(){
     const movingNow=len>.05;
     player.position.y=groundY+(movingNow?Math.abs(Math.sin(walkTime*2))*.035:0);
     if(!movingNow){
+      player.rotation.x *= Math.exp(-5.5 * dt);
+      player.rotation.z *= Math.exp(-5.5 * dt);
       torso.rotation.x*=Math.exp(-7*dt);
       pack.rotation.x=torso.rotation.x;
       head.rotation.x=-torso.rotation.x*.45;
