@@ -1244,7 +1244,10 @@ function animate(){
     updateOsmChunks();
     const groundY=terrainHeight(player.position.x,player.position.z);
     const movingNow=len>.05;
-    player.position.y=groundY+(movingNow?Math.abs(Math.sin(walkTime*2))*.035:0);
+    // Keep the character root anchored to the sampled terrain. Vertical bounce here
+    // lifts both feet at once and makes stance feet visibly float on uneven ground.
+    // The articulated knees provide swing clearance without moving the whole character.
+    player.position.y=groundY;
     if(!movingNow){
       player.rotation.x *= Math.exp(-5.5 * dt);
       player.rotation.z *= Math.exp(-5.5 * dt);
