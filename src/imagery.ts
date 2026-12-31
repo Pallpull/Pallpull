@@ -35,17 +35,28 @@ function distanceMeters(a: GPXPoint, b: GPXPoint): number {
 }
 
 function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number): GPXPoint[] {
-  const samples: GPXPoint[] = [];
-  let nextSampleAt = 0;
+  if (points.length === 0) return [];
+  let totalDistance = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    totalDistance += distanceMeters(points[i - 1], points[i]);
+  }
+
+  // Spread a bounded set of samples across the entire route, not only its first kilometres.
+  const interval = Math.max(spacingMeters, totalDistance / Math.max(1, maximum - 1));
+  const samples: GPXPoint[] = [points[0]];
+  let nextSampleAt = interval;
   let travelled = 0;
-  for (let i = 0; i < points.length; i += 1) {
-    if (i > 0) travelled += distanceMeters(points[i - 1], points[i]);
-    if (travelled >= nextSampleAt || i === points.length - 1) {
-      const point = points[i];
-      samples.push(point);
-      nextSampleAt = travelled + spacingMeters;
-      if (samples.length >= maximum) break;
+
+  for (let i = 1; i < points.length; i += 1) {
+    travelled += distanceMeters(points[i - 1], points[i]);
+    if (travelled >= nextSampleAt && samples.length < maximum - 1) {
+      samples.push(points[i]);
+      nextSampleAt = travelled + interval;
     }
+  }
+
+  if (samples[samples.length - 1] !== points[points.length - 1] && samples.length < maximum) {
+    samples.push(points[points.length - 1]);
   }
   return samples;
 }
