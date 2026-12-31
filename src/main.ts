@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { parseGPX, type GPXRoute } from './gpx';
 import { fetchDemGrid, sampleDemElevation, sampleDemHeight, type DemGrid } from './dem';
 import { fetchOsmWays } from './osm';
+import { fetchRouteImagery } from './imagery';
 import './style.css';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -784,6 +785,17 @@ gpxInput.addEventListener('change', async () => {
       <div><b>${Math.round(route.descentM)} m</b><span>TURUN</span></div>
     `;
     renderGpxProfile(route);
+    void fetchRouteImagery(route.points).then((imagery) => {
+      if (!imagery.configured) {
+        gpxStatus.textContent += ' · KartaView belum aktif (Worker belum dikonfigurasi)';
+      } else if (imagery.photosFound > 0) {
+        gpxStatus.textContent += ` · KartaView: ${imagery.photosFound} foto ditemukan di ${imagery.queriedLocations} titik sampel (belum menjadi objek 3D)`;
+      } else {
+        gpxStatus.textContent += ` · KartaView diperiksa di ${imagery.queriedLocations} titik sampel; tidak ada foto yang terdeteksi`;
+      }
+    }).catch(() => {
+      gpxStatus.textContent += ' · Pencarian KartaView gagal';
+    });
   } catch (error) {
     gpxStatus.textContent = error instanceof Error ? error.message : 'GPX gagal dibaca.';
     gpxStats.innerHTML = '';
