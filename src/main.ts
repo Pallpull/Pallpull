@@ -1225,8 +1225,10 @@ function animate(){
       const kneeFlex=(swing:number)=>Math.max(0,swing)*(.48+(downhill?.2:0)+(uphill?.12:0)+(sprint?.16:0));
       kneeL.rotation.x=kneeFlex(gaitL);
       kneeR.rotation.x=kneeFlex(gaitR);
-      footL.rotation.x=-kneeL.rotation.x*.42+(uphill?-.08:downhill?.1:0);
-      footR.rotation.x=-kneeR.rotation.x*.42+(uphill?-.08:downhill?.1:0);
+      // Counter-rotate the ankle against hip and knee motion so the shoe sole
+      // stays aligned with the local ground plane instead of pitching with the shin.
+      footL.rotation.x = -legL.rotation.x - kneeL.rotation.x;
+      footR.rotation.x = -legR.rotation.x - kneeR.rotation.x;
       const armSwing = sprint ? .9 : .72;
       armL.rotation.x=-gaitL*stride*armSwing;
       armR.rotation.x=-gaitR*stride*armSwing;
