@@ -10,8 +10,8 @@ export interface DemGrid {
   metersPerWorldUnit: number;
 }
 
-const GRID_COLUMNS = 10;
-const GRID_ROWS = 10;
+const GRID_COLUMNS = 32;
+const GRID_ROWS = 32;
 const MAX_POINTS_PER_REQUEST = 100;
 const VERTICAL_SCALE = 0.035;
 
