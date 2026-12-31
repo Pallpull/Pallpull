@@ -10,8 +10,8 @@ export interface DemGrid {
   metersPerWorldUnit: number;
 }
 
-const GRID_COLUMNS = 32;
-const GRID_ROWS = 32;
+const GRID_COLUMNS = 40;
+const GRID_ROWS = 40;
 const MAX_POINTS_PER_REQUEST = 100;
 const VERTICAL_SCALE = 0.035;
 
@@ -19,12 +19,13 @@ export async function fetchDemGrid(
   centerLat: number,
   centerLon: number,
   metersPerWorldUnit: number,
+  halfExtentMeters = 120,
 ): Promise<DemGrid> {
   if (!Number.isFinite(metersPerWorldUnit) || metersPerWorldUnit <= 0) {
     throw new Error('Skala terrain tidak valid.');
   }
 
-  const extent = 120 / metersPerWorldUnit;
+  const extent = halfExtentMeters;
   const minX = -extent;
   const maxX = extent;
   const minZ = -extent;
