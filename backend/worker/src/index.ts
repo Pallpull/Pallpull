@@ -95,7 +95,7 @@ export default {
         const upstreamUrl = new URL(MAPILLARY_API);
         upstreamUrl.searchParams.set('bbox', bbox.join(','));
         upstreamUrl.searchParams.set('limit', '100');
-        upstreamUrl.searchParams.set('fields', 'id,geometry,captured_at,thumb_256_url,creator');
+        upstreamUrl.searchParams.set('fields', 'id,geometry,computed_geometry,captured_at,compass_angle,computed_compass_angle,altitude,computed_altitude,sequence,width,height,thumb_256_url,creator');
         const data = await upstream(upstreamUrl, {
           Authorization: `OAuth ${env.MAPILLARY_ACCESS_TOKEN}`,
         });
