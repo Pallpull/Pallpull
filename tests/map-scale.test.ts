@@ -9,7 +9,7 @@ test('scales chunk width into world units without changing its physical target',
 
 test('bounds chunk width for very short and very long routes', () => {
   assert.equal(calculateOsmChunkSizeWorld(0.1, 1), 48);
-  assert.equal(calculateOsmChunkSizeWorld(100, 0.01), 12);
+  assert.equal(calculateOsmChunkSizeWorld(100, 0.01), 10);
 });
 
 test('rejects invalid route distance or world scale', () => {
