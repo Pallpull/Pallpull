@@ -25,3 +25,10 @@ select,button{font:600 12px Inter,sans-serif}select{width:100%;padding:12px;back
 .gpx-profile svg{display:block;width:100%;height:55px}
 .gpx-profile small{font-size:8px}
 .gpx-import>small{display:block;font-size:8px;color:#87988d;line-height:1.5;margin-top:8px}
+
+/* Stage 3 HUD and equipment */
+.meter{height:4px;background:#52645a;margin-top:6px;overflow:hidden}
+.meter i{display:block;width:100%;height:100%;background:#c0df8c;transition:width .12s linear}
+.stats{max-width:calc(100vw - 35px);flex-wrap:wrap}
+.stat{min-width:82px}
+@media(max-width:600px){.stats{top:62px;gap:5px}.stat{padding:7px 8px;min-width:74px}.stat b{font-size:9px}.hint{bottom:150px;font-size:8px}.menu-panel{max-height:calc(100dvh - 24px);overflow-y:auto;padding:22px}}
