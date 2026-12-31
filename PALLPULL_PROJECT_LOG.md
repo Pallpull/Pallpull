@@ -54,3 +54,12 @@
 - OSM fetch failure does not block GPX or DEM loading. Previous OSM features are cleared when another GPX route is selected.
 - This is an initial static area query, not dynamic chunk loading. Public Overpass services are shared and may throttle or reject requests; production use needs caching and a more dependable data service.
 - Polygon surfaces are currently simplified and not fully draped over DEM terrain. This is not a faithful 3D building/forest model.
+
+
+## Dynamic OSM chunk-loading foundation
+- Replaced the single route-wide OSM request with a player-centred chunk loader. The world is divided into 32-unit cells; nearby cells are requested first and distant rendered cells are removed.
+- Only one Overpass request is processed at a time. A session cache avoids refetching chunks already loaded, and the queue is pruned as the player moves.
+- Chunk loading is triggered after GPX terrain setup and as the player travels. This is an initial streaming foundation, not a complete production streaming system.
+- Current cache is in-memory only and is cleared when a new GPX is imported or the page reloads. There is no IndexedDB/offline cache, DEM chunk streaming, mesh LOD, or server-side tile service yet.
+- Overpass remains a public shared dependency; large routes and busy periods can still cause missing scenery or delays. Chunk boundaries may also duplicate or clip OSM ways because geometry is currently returned per query area.
+- Build and Android browser behaviour have not yet been verified after this change.
