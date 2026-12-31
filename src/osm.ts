@@ -4,7 +4,7 @@ export interface OsmWay {
   tags: Record<string, string>;
   geometry: OsmPoint[];
 }
-export interface OsmArea { id: number; tags: Record<string, string>; outer: OsmPoint[][]; inner: OsmPoint[][]; }
+export interface OsmArea { id: number; tags: Record<string, string>; outer: OsmPoint[][]; inner: OsmPoint[][]; memberWayIds: number[]; }
 export interface OsmNode {
   id: number;
   lat: number;
@@ -87,7 +87,7 @@ export async function fetchOsmWays(south: number, west: number, north: number, e
         const members = relation.members!.filter((member) => member.type === 'way' && member.geometry?.length);
         const outer = closeRings(members.filter((member) => member.role !== 'inner').map((member) => member.geometry!));
         const inner = closeRings(members.filter((member) => member.role === 'inner').map((member) => member.geometry!));
-        if (outer.length) areas.push({ id: relation.id, tags: relation.tags ?? {}, outer, inner });
+        if (outer.length) areas.push({ id: relation.id, tags: relation.tags ?? {}, outer, inner, memberWayIds: members.map((member) => member.ref) });
       }
       return { ways, nodes, areas: areas.slice(0, 250) };
     } catch (error) { if (signal?.aborted) throw error; lastError = error; }
