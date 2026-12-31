@@ -1,3 +1,5 @@
+import { longitudeScaleFactor } from './map-scale';
+
 export interface DemGrid {
   columns: number;
   rows: number;
@@ -31,7 +33,7 @@ export async function fetchDemGrid(
   const maxX = extent;
   const minZ = -extent;
   const maxZ = extent;
-  const cosLat = Math.max(0.01, Math.cos(centerLat * Math.PI / 180));
+  const cosLat = longitudeScaleFactor(centerLat);
   const coordinates: { lat: number; lon: number }[] = [];
 
   for (let row = 0; row < GRID_ROWS; row += 1) {
