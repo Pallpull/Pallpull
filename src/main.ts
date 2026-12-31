@@ -196,6 +196,39 @@ let moveX=0,moveY=0,walkTime=0;
 const clock=new THREE.Clock();
 const cameraTarget=new THREE.Vector3();
 const cameraDesired=new THREE.Vector3();
+// Orbit camera: drag on the game view to rotate, and use the wheel to zoom.
+let cameraYaw = 0;
+let cameraPitch = 0.385;
+let cameraDistance = 10.25;
+let cameraPointer: number | null = null;
+let cameraLastX = 0;
+let cameraLastY = 0;
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  if (!active || paused || event.button > 0) return;
+  cameraPointer = event.pointerId;
+  cameraLastX = event.clientX;
+  cameraLastY = event.clientY;
+  renderer.domElement.setPointerCapture(event.pointerId);
+});
+renderer.domElement.addEventListener('pointermove', (event) => {
+  if (cameraPointer !== event.pointerId) return;
+  const dx = event.clientX - cameraLastX;
+  const dy = event.clientY - cameraLastY;
+  cameraLastX = event.clientX;
+  cameraLastY = event.clientY;
+  cameraYaw -= dx * 0.006;
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch + dy * 0.004, 0.12, 1.05);
+});
+function releaseCameraPointer(event: PointerEvent): void {
+  if (cameraPointer === event.pointerId) cameraPointer = null;
+}
+renderer.domElement.addEventListener('pointerup', releaseCameraPointer);
+renderer.domElement.addEventListener('pointercancel', releaseCameraPointer);
+renderer.domElement.addEventListener('wheel', (event) => {
+  if (!active || paused) return;
+  event.preventDefault();
+  cameraDistance = THREE.MathUtils.clamp(cameraDistance + event.deltaY * 0.012, 5.5, 17);
+}, { passive: false });
 const characterSelect=document.querySelector<HTMLSelectElement>('#character')!;
 characterSelect.addEventListener('change',()=>{const colors=[0xd45a36,0x3276a1,0xb65a85,0x9670b7];bodyMat.color.setHex(colors[Number(characterSelect.value)]);});
 document.querySelector<HTMLSelectElement>('#quality')!.addEventListener('change',(e)=>{const q=(e.target as HTMLSelectElement).value;renderer.setPixelRatio(Math.min(devicePixelRatio,q==='low'?1:q==='high'?2:1.5));sun.shadow.mapSize.set(q==='low'?512:q==='high'?2048:1024,q==='low'?512:q==='high'?2048:1024);});
@@ -520,7 +553,8 @@ function animate(){
     updateOsmChunks();
     player.position.y=terrainHeight(player.position.x,player.position.z);
     cameraTarget.set(player.position.x,player.position.y+1.35,player.position.z);
-    cameraDesired.set(player.position.x,player.position.y+5.2,player.position.z+9.5);
+    const horizontalDistance = Math.cos(cameraPitch) * cameraDistance;
+    cameraDesired.set(player.position.x + Math.sin(cameraYaw) * horizontalDistance, player.position.y + 1.35 + Math.sin(cameraPitch) * cameraDistance, player.position.z + Math.cos(cameraYaw) * horizontalDistance);
     camera.position.lerp(cameraDesired,1-Math.exp(-4*dt));camera.lookAt(cameraTarget);
     elevationLabel.textContent=activeDemGrid?`${Math.round(sampleDemElevation(activeDemGrid,player.position.x,player.position.z))} m`:`${Math.round(1240+player.position.y*18)} m`;
   }
