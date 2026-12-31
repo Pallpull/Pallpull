@@ -564,7 +564,7 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       tags.natural === 'heath' || tags.landuse === 'forest' ||
       tags.landuse === 'grass' || tags.landuse === 'meadow' || tags.landuse === 'orchard';
     const isBuilding = Boolean(tags.building);
-    const isBarrierLine = ['fence', 'wall', 'handrail', 'guard_rail', 'retaining_wall', 'chain', 'cable_barrier', 'barrier_board'].includes(tags.barrier ?? '');
+    const isBarrierLine = ['fence', 'wall', 'handrail', 'guard_rail', 'retaining_wall', 'chain', 'cable_barrier', 'barrier_board', 'hedge', 'ditch', 'jersey_barrier'].includes(tags.barrier ?? '');
     if (isClosed && (isGreen || isBuilding)) {
       const shape = new THREE.Shape();
       shape.moveTo(points[0].x, -points[0].z);
@@ -615,9 +615,9 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
     const barrier = tags.barrier ?? '';
     const info = tags.information ?? '';
     const isGuide = info === 'guidepost' || info === 'post' || tags.tourism === 'information';
-    if (barrier === 'bollard' || barrier === 'block') {
-      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, barrier === 'block' ? 0.65 : 0.9, 7), new THREE.MeshStandardMaterial({ color: barrier === 'block' ? 0x77736b : 0x5d625e, roughness: 0.85 }));
-      bollard.position.set(point.x, y + (barrier === 'block' ? 0.33 : 0.45), point.z);
+    if (barrier === 'bollard' || barrier === 'block' || barrier === 'stile' || barrier === 'kissing_gate' || barrier === 'turnstile' || barrier === 'jersey_barrier') {
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, barrier === 'block' || barrier === 'jersey_barrier' ? 0.65 : barrier === 'stile' ? 0.75 : 0.9, 7), new THREE.MeshStandardMaterial({ color: barrier === 'block' || barrier === 'jersey_barrier' ? 0x77736b : 0x5d625e, roughness: 0.85 }));
+      bollard.position.set(point.x, y + (barrier === 'block' || barrier === 'jersey_barrier' ? 0.33 : barrier === 'stile' ? 0.38 : 0.45), point.z);
       group.add(bollard);
     } else if (barrier === 'bar' || barrier === 'gate' || barrier === 'lift_gate' || barrier === 'swing_gate' || barrier === 'entrance') {
       const postMaterial = new THREE.MeshStandardMaterial({ color: 0x514b40, roughness: 0.8 });
@@ -633,6 +633,25 @@ function renderOsmChunk(data: import('./osm').OsmData): THREE.Group {
       const board = new THREE.Mesh(new THREE.BoxGeometry(info === 'board' || info === 'map' ? 1.05 : 0.8, 0.52, 0.09), new THREE.MeshStandardMaterial({ color: info === 'route_marker' || info === 'trail_blaze' ? 0xc4d18a : 0x9b8158, roughness: 0.85 }));
       board.position.set(point.x, y + 1.55, point.z);
       group.add(pole, board);
+    } else if (tags.amenity === 'bench') {
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.12, 0.42), new THREE.MeshStandardMaterial({ color: 0x806747, roughness: 0.9 }));
+      seat.position.set(point.x, y + 0.48, point.z);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.48, 0.1), new THREE.MeshStandardMaterial({ color: 0x806747, roughness: 0.9 }));
+      back.position.set(point.x, y + 0.76, point.z + 0.16);
+      group.add(seat, back);
+    } else if (tags.emergency === 'fire_hydrant') {
+      const hydrant = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.72, 8), new THREE.MeshStandardMaterial({ color: 0xb83d32, roughness: 0.78 }));
+      hydrant.position.set(point.x, y + 0.36, point.z);
+      group.add(hydrant);
+    } else if (tags.man_made === 'street_lamp' || tags.highway === 'street_lamp' || tags.man_made === 'utility_pole' || tags.power === 'pole') {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 4.2, 7), new THREE.MeshStandardMaterial({ color: 0x686d68, roughness: 0.8, metalness: 0.15 }));
+      pole.position.set(point.x, y + 2.1, point.z);
+      group.add(pole);
+      if (tags.man_made === 'street_lamp' || tags.highway === 'street_lamp') {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.07, 0.07), new THREE.MeshStandardMaterial({ color: 0x686d68, roughness: 0.8 }));
+        arm.position.set(point.x + 0.28, y + 4.05, point.z);
+        group.add(arm);
+      }
     }
   }
   return group;
