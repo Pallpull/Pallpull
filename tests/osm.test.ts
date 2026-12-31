@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assembleRings, assembleRelationAreas } from '../src/osm.ts';
+import { assembleRings, assembleRelationAreas, collectRelationMemberWayIds } from '../src/osm.ts';
 import type { OsmPoint } from '../src/osm.ts';
 
 const p = (lat: number, lon: number): OsmPoint => ({ lat, lon });
@@ -51,4 +51,12 @@ test('does not emit relations without a closed outer ring', () => {
     members: [{ type: 'way', ref: 8, role: 'outer', geometry: [p(0, 0), p(0, 1), p(1, 1)] }],
   }]);
   assert.deepEqual(areas, []);
+});
+
+test('collects relation member ways across active chunks for duplicate suppression', () => {
+  const ids = collectRelationMemberWayIds([
+    { ways: [], nodes: [], areas: [{ id: 1, tags: {}, outer: [], inner: [], memberWayIds: [10, 11] }] },
+    { ways: [], nodes: [], areas: [{ id: 2, tags: {}, outer: [], inner: [], memberWayIds: [11, 12, -1] }] },
+  ]);
+  assert.deepEqual([...ids].sort((a, b) => a - b), [10, 11, 12]);
 });
