@@ -29,8 +29,8 @@ export async function fetchOsmWays(south: number, west: number, north: number, e
     way["waterway"]${bbox};
     way["highway"~"path|track|footway|steps|bridleway|service|residential|tertiary|unclassified"]${bbox};
     way["building"]${bbox};
-    way["barrier"~"fence|wall|handrail|guard_rail|retaining_wall|chain|cable_barrier|barrier_board|hedge|ditch|jersey_barrier"]${bbox};
-    node["barrier"~"gate|lift_gate|swing_gate|bar|bollard|block|entrance|cattle_grid|stile|kissing_gate|turnstile|jersey_barrier"]${bbox};
+    way["barrier"~"fence|wall|handrail|guard_rail|retaining_wall|chain|cable_barrier|barrier_board|hedge|ditch|jersey_barrier|log|rope"]${bbox};
+    node["barrier"~"gate|lift_gate|swing_gate|bar|bollard|block|entrance|cattle_grid|stile|kissing_gate|turnstile|jersey_barrier|cycle_barrier|motorcycle_barrier"]${bbox};
     node["tourism"="information"]${bbox};
     node["information"~"guidepost|board|map|route_marker|trail_blaze|post"]${bbox};
     node["amenity"="bench"]${bbox};
