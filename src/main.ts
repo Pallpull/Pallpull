@@ -1172,7 +1172,7 @@ function animate(){
       - terrainHeight(player.position.x - terrainStep, player.position.z)) / (2 * terrainStep);
     const gradientZ = (terrainHeight(player.position.x, player.position.z + terrainStep)
       - terrainHeight(player.position.x, player.position.z - terrainStep)) / (2 * terrainStep);
-    const slopeAlongTravel = moving ? gradientX * x + gradientZ * z : 0;
+    const slopeAlongTravel = moving ? (gradientX * x + gradientZ * z) / len : 0;
     const uphill = slopeAlongTravel > 0.055;
     const downhill = slopeAlongTravel < -0.055;
     const terrainSpeedFactor = uphill ? 0.88 : downhill ? 1.035 : 1;
