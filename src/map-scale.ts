@@ -1,5 +1,5 @@
 const MIN_CHUNK_METERS = 48;
-const MAX_CHUNK_METERS = 1200;
+const MAX_CHUNK_METERS = 1000;
 const TARGET_ROUTE_CHUNKS = 40;
 
 /** Choose a physical OSM chunk width that scales with route length, not scene normalization. */
