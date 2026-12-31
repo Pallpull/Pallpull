@@ -23,6 +23,18 @@ interface OverpassElement {
 }
 interface OverpassResponse { elements?: OverpassElement[]; }
 
+export function collectRelationMemberWayIds(chunks: OsmData[]): Set<number> {
+  const ids = new Set<number>();
+  for (const chunk of chunks) {
+    for (const area of chunk.areas ?? []) {
+      for (const id of area.memberWayIds ?? []) {
+        if (Number.isSafeInteger(id) && id > 0) ids.add(id);
+      }
+    }
+  }
+  return ids;
+}
+
 const RING_ENDPOINT_TOLERANCE = 1e-7;
 
 function samePoint(a: OsmPoint, b: OsmPoint): boolean {
