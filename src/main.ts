@@ -239,7 +239,8 @@ const shoeL=new THREE.Mesh(shoeGeo,new THREE.MeshStandardMaterial({color:0x343b3
 const shoeR=shoeL.clone();
 thighL.position.y=-.18;thighR.position.y=-.18;
 shinL.position.y=-.16;shinR.position.y=-.16;
-shoeL.position.set(0,-.32,-.09);shoeR.position.copy(shoeL.position);
+// The ankle pivot already sits at the end of the shin; keep the shoe centered on it.
+shoeL.position.set(0,0,-.09);shoeR.position.copy(shoeL.position);
 legL.position.set(-.18,.72,0);legR.position.set(.18,.72,0);
 kneeL.position.y=-.36;kneeR.position.y=-.36;
 footL.position.y=-.32;footR.position.y=-.32;
