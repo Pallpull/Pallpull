@@ -1,0 +1,96 @@
+import type { GPXPoint } from './gpx';
+
+export interface RouteImageryResult {
+  configured: boolean;
+  queriedLocations: number;
+  photosFound: number;
+  provider: 'kartaview';
+}
+
+interface ProviderResponse {
+  data?: unknown;
+}
+
+let apiBaseUrlPromise: Promise<string> | null = null;
+
+async function getApiBaseUrl(): Promise<string> {
+  if (!apiBaseUrlPromise) {
+    apiBaseUrlPromise = fetch('./imagery-config.json', { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) return '';
+        const config = await response.json() as { apiBaseUrl?: unknown };
+        return typeof config.apiBaseUrl === 'string' ? config.apiBaseUrl.trim().replace(/\/$/, '') : '';
+      })
+      .catch(() => '');
+  }
+  return apiBaseUrlPromise;
+}
+
+function distanceMeters(a: GPXPoint, b: GPXPoint): number {
+  const toRad = (degrees: number) => degrees * Math.PI / 180;
+  const lat1 = toRad(a.lat), lat2 = toRad(b.lat);
+  const dLat = lat2 - lat1, dLon = toRad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 12_742_000 * Math.asin(Math.sqrt(h));
+}
+
+function sampleRoute(points: GPXPoint[], spacingMeters: number, maximum: number): GPXPoint[] {
+  const samples: GPXPoint[] = [];
+  let nextSampleAt = 0;
+  let travelled = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    if (i > 0) travelled += distanceMeters(points[i - 1], points[i]);
+    if (travelled >= nextSampleAt || i === points.length - 1) {
+      const point = points[i];
+      samples.push(point);
+      nextSampleAt = travelled + spacingMeters;
+      if (samples.length >= maximum) break;
+    }
+  }
+  return samples;
+}
+
+function countPhotoRecords(value: unknown): number {
+  if (Array.isArray(value)) return value.length;
+  if (!value || typeof value !== 'object') return 0;
+  const record = value as Record<string, unknown>;
+  for (const key of ['result', 'results', 'photos', 'photo', 'items']) {
+    if (Array.isArray(record[key])) return (record[key] as unknown[]).length;
+  }
+  for (const key of ['data', 'result', 'response']) {
+    const count = countPhotoRecords(record[key]);
+    if (count > 0) return count;
+  }
+  return 0;
+}
+
+/** Queries public KartaView imagery around a bounded sample of the imported GPX route. */
+export async function fetchRouteImagery(points: GPXPoint[]): Promise<RouteImageryResult> {
+  const baseUrl = await getApiBaseUrl();
+  if (!baseUrl || points.length < 2) {
+    return { configured: false, queriedLocations: 0, photosFound: 0, provider: 'kartaview' };
+  }
+
+  const samples = sampleRoute(points, 600, 24);
+  let photosFound = 0;
+  let queriedLocations = 0;
+
+  // Keep provider load modest: at most 24 locations, requested sequentially.
+  for (const point of samples) {
+    const url = new URL('/api/kartaview/nearby', baseUrl);
+    url.searchParams.set('lat', String(point.lat));
+    url.searchParams.set('lng', String(point.lon));
+    url.searchParams.set('radius', '250');
+    try {
+      const response = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (!response.ok) continue;
+      const result = await response.json() as ProviderResponse;
+      queriedLocations += 1;
+      photosFound += countPhotoRecords(result.data);
+    } catch {
+      // One unavailable location must not stop the remaining route lookups.
+    }
+  }
+
+  return { configured: true, queriedLocations, photosFound, provider: 'kartaview' };
+}
