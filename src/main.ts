@@ -224,8 +224,19 @@ const pack=new THREE.Mesh(new THREE.BoxGeometry(.48,.65,.22),darkMat);pack.posit
 // Bright chest marker makes the character's forward direction readable.
 const directionMarker=new THREE.Mesh(new THREE.ConeGeometry(.13,.3,3),new THREE.MeshStandardMaterial({color:0xd7f58a,emissive:0x526b20,emissiveIntensity:.35,flatShading:true}));
 directionMarker.rotation.x=-Math.PI/2;directionMarker.position.set(0,1.48,-.39);player.add(directionMarker);
-const legL=new THREE.Mesh(new THREE.CapsuleGeometry(.13,.48,3,6),darkMat),legR=legL.clone();
-legL.position.set(-.18,.48,0);legR.position.set(.18,.48,0);player.add(legL,legR);
+// Pivoted limbs allow the stride to react to uphill and downhill terrain.
+const legL=new THREE.Group(),legR=new THREE.Group();
+const legMeshL=new THREE.Mesh(new THREE.CapsuleGeometry(.13,.48,3,6),darkMat);
+const legMeshR=legMeshL.clone();
+legMeshL.position.y=-.24;legMeshR.position.y=-.24;
+legL.position.set(-.18,.72,0);legR.position.set(.18,.72,0);
+legL.add(legMeshL);legR.add(legMeshR);player.add(legL,legR);
+const armL=new THREE.Group(),armR=new THREE.Group();
+const armMeshL=new THREE.Mesh(new THREE.CapsuleGeometry(.095,.42,3,6),bodyMat);
+const armMeshR=armMeshL.clone();
+armMeshL.position.y=-.23;armMeshR.position.y=-.23;
+armL.position.set(-.43,1.55,0);armR.position.set(.43,1.55,0);
+armL.add(armMeshL);armR.add(armMeshR);player.add(armL,armR);
 player.position.set(0,terrainHeight(0,20),20);
 
 // small rocks
@@ -1155,8 +1166,18 @@ function animate(){
     const sprintRequested = joystickSprint || keys.has('shift');
     const canSprint = sprintRequested && stamina > 1;
     const sprint = canSprint;
-    const speed = (sprint ? 8.2 : 4.4) * gear.speed * (stamina < 12 ? .78 : 1);
     const moving = len > .05;
+    const terrainStep = 0.8;
+    const gradientX = (terrainHeight(player.position.x + terrainStep, player.position.z)
+      - terrainHeight(player.position.x - terrainStep, player.position.z)) / (2 * terrainStep);
+    const gradientZ = (terrainHeight(player.position.x, player.position.z + terrainStep)
+      - terrainHeight(player.position.x, player.position.z - terrainStep)) / (2 * terrainStep);
+    const slopeAlongTravel = moving ? gradientX * x + gradientZ * z : 0;
+    const uphill = slopeAlongTravel > 0.055;
+    const downhill = slopeAlongTravel < -0.055;
+    const terrainSpeedFactor = uphill ? 0.88 : downhill ? 1.035 : 1;
+    const speed = (sprint ? 8.2 : 4.4) * gear.speed
+      * (stamina < 12 ? .78 : 1) * terrainSpeedFactor;
     if (canSprint && moving) stamina = Math.max(0, stamina - gear.drain * dt);
     else stamina = Math.min(gear.maxStamina, stamina + gear.recovery * dt * (moving ? .55 : 1));
     const staminaPercent = stamina / gear.maxStamina * 100;
@@ -1168,9 +1189,20 @@ function animate(){
       player.position.x+=x*speed*dt;
       player.position.z+=z*speed*dt;
       player.rotation.y=Math.atan2(-x,-z);
-      walkTime+=dt*(sprint?13:8);
-      legL.rotation.x=Math.sin(walkTime)*.65;
-      legR.rotation.x=-Math.sin(walkTime)*.65;
+      const cadence = sprint ? (downhill ? 15.5 : uphill ? 12 : 13.5)
+        : (downhill ? 9.2 : uphill ? 7 : 8);
+      walkTime+=dt*cadence;
+      const stride = sprint ? (downhill ? .78 : uphill ? .48 : .65)
+        : (downhill ? .52 : uphill ? .38 : .5);
+      legL.rotation.x=Math.sin(walkTime)*stride;
+      legR.rotation.x=-Math.sin(walkTime)*stride;
+      armL.rotation.x=-Math.sin(walkTime)*stride*.72;
+      armR.rotation.x=Math.sin(walkTime)*stride*.72;
+      // Lean the upper body slightly into climbs and keep a compact, quick downhill stride.
+      const targetLean = uphill ? .2 : downhill ? .13 : sprint ? .04 : 0;
+      torso.rotation.x += (targetLean-torso.rotation.x)*(1-Math.exp(-7*dt));
+      pack.rotation.x = torso.rotation.x;
+      head.rotation.x = -torso.rotation.x*.45;
       // Re-center behind the travel direction automatically after a short manual-look window.
       if (Date.now() > cameraManualUntil) {
         const targetYaw = player.rotation.y;
@@ -1180,7 +1212,16 @@ function animate(){
     }
     player.position.x=THREE.MathUtils.clamp(player.position.x,-105,105);player.position.z=THREE.MathUtils.clamp(player.position.z,-105,105);
     updateOsmChunks();
-    player.position.y=terrainHeight(player.position.x,player.position.z);
+    const groundY=terrainHeight(player.position.x,player.position.z);
+    const movingNow=len>.05;
+    player.position.y=groundY+(movingNow?Math.abs(Math.sin(walkTime*2))*.035:0);
+    if(!movingNow){
+      torso.rotation.x*=Math.exp(-7*dt);
+      pack.rotation.x=torso.rotation.x;
+      head.rotation.x=-torso.rotation.x*.45;
+      legL.rotation.x*=Math.exp(-8*dt);legR.rotation.x*=Math.exp(-8*dt);
+      armL.rotation.x*=Math.exp(-8*dt);armR.rotation.x*=Math.exp(-8*dt);
+    }
     updateRouteProgress();
     cameraTarget.set(player.position.x,player.position.y+1.35,player.position.z);
     const horizontalDistance = Math.cos(cameraPitch) * cameraDistance;
