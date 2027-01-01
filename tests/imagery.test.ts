@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectMapFeatures, normalizePhoto, type RouteMapFeature } from '../src/imagery.ts';
+import { collectMapFeatures, fetchRouteImagery, normalizePhoto, type RouteMapFeature } from '../src/imagery.ts';
 
 test('normalizes KartaView photo metadata and rejects non-HTTPS thumbnails', () => {
   const photo = normalizePhoto({
@@ -41,4 +41,41 @@ test('collects valid Mapillary features recursively and deduplicates by ID', () 
   assert.equal(features[0].id, '7');
   assert.equal(features[0].objectType, 'traffic_sign');
   assert.equal(features[0].objectValue, 'signage--information');
+});
+
+
+test('passes route cancellation through to every imagery provider request', async () => {
+  const originalFetch = globalThis.fetch;
+  const controller = new AbortController();
+  const signals: (AbortSignal | null | undefined)[] = [];
+  let providerRequests = 0;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('imagery-config.json')) {
+      return new Response(JSON.stringify({ apiBaseUrl: 'https://imagery.example.test' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    providerRequests += 1;
+    signals.push(init?.signal);
+    return new Response(JSON.stringify({ data: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchRouteImagery([
+      { lat: -7.5, lon: 110.4 },
+      { lat: -7.5005, lon: 110.4005 },
+    ], [0], controller.signal);
+
+    assert.equal(result.configured, true);
+    assert.equal(providerRequests, 6);
+    assert.equal(signals.length, 6);
+    assert.ok(signals.every((signal) => signal === controller.signal));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
