@@ -370,6 +370,7 @@ const gpxStats = document.querySelector<HTMLElement>('#gpx-stats')!;
 const gpxProfile = document.querySelector<HTMLElement>('#gpx-profile')!;
 const gpxImagery = document.querySelector<HTMLElement>('#gpx-imagery')!;
 let imagerySearchGeneration = 0;
+let imageryAbortController: AbortController | null = null;
 let importedRoute: GPXRoute | null = null;
 let routeLoadGeneration = 0;
 let routeDemAbortController: AbortController | null = null;
@@ -1231,6 +1232,9 @@ gpxInput.addEventListener('change', async () => {
   routeDemAbortController?.abort();
   const demController = new AbortController();
   routeDemAbortController = demController;
+  imageryAbortController?.abort();
+  const imageryController = new AbortController();
+  imageryAbortController = imageryController;
   const currentImagerySearch = ++imagerySearchGeneration;
   gpxImagery.replaceChildren();
   if (file.size > 15 * 1024 * 1024) {
@@ -1250,7 +1254,7 @@ gpxInput.addEventListener('change', async () => {
     const imageryMessage = document.createElement('p');
     imageryMessage.textContent = 'Sedang mencari foto KartaView dan Mapillary di sepanjang rute…';
     gpxImagery.replaceChildren(imageryTitle, imageryMessage);
-    const imageryPromise = fetchRouteImagery(route.points, route.segmentStartIndices);
+    const imageryPromise = fetchRouteImagery(route.points, route.segmentStartIndices, imageryController.signal);
     routeCenterLat = route.points.reduce((sum, point) => sum + point.lat, 0) / route.points.length;
     routeCenterLon = route.points.reduce((sum, point) => sum + point.lon, 0) / route.points.length;
     const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
