@@ -269,9 +269,12 @@ async function runLimited<T>(items: T[], concurrency: number, task: (item: T) =>
 }
 
 /** Queries public imagery and geospatial Mapillary features around a bounded GPX sample. */
-export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices: number[] = [0]): Promise<RouteImageryResult> {
+export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices: number[] = [0], signal?: AbortSignal): Promise<RouteImageryResult> {
+  if (signal?.aborted) {
+    return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0, mapillaryFeatures: 0, photos: [], features: [] };
+  }
   const baseUrl = await getApiBaseUrl();
-  if (!baseUrl || points.length < 2) {
+  if (!baseUrl || points.length < 2 || signal?.aborted) {
     return { configured: false, queriedLocations: 0, kartaviewPhotos: 0, mapillaryImages: 0, mapillaryFeatures: 0, photos: [], features: [] };
   }
 
@@ -291,7 +294,7 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
       url.searchParams.set('lng', String(point.lon));
       url.searchParams.set('radius', '250');
       try {
-        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
         if (!response.ok) return;
         const result = await response.json() as ProviderResponse;
         queriedLocations += 1;
@@ -310,7 +313,7 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
       const url = new URL('/api/mapillary/images', baseUrl);
       url.searchParams.set('bbox', bbox);
       try {
-        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
         if (!response.ok) return;
         const result = await response.json() as ProviderResponse;
         queriedLocations += 1;
@@ -329,7 +332,7 @@ export async function fetchRouteImagery(points: GPXPoint[], segmentStartIndices:
       const url = new URL('/api/mapillary/features', baseUrl);
       url.searchParams.set('bbox', bbox);
       try {
-        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
         if (!response.ok) return;
         const result = await response.json() as ProviderResponse;
         queriedLocations += 1;
