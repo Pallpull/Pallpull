@@ -77,6 +77,14 @@ export function parseGPX(xmlText: string): GPXRoute {
   }
 
   const segmentStarts = new Set(segmentStartIndices);
+  const hasConnectedSegment = segmentStartIndices.some((start, index) => {
+    const nextStart = segmentStartIndices[index + 1] ?? points.length;
+    return nextStart - start >= 2;
+  });
+  if (!hasConnectedSegment) {
+    throw new Error('GPX tidak memiliki segmen jalur dengan minimal dua titik yang tersambung.');
+  }
+
   let distance = 0;
   let ascent = 0;
   let descent = 0;
@@ -92,6 +100,10 @@ export function parseGPX(xmlText: string): GPXRoute {
       if (delta > 0) ascent += delta;
       else descent -= delta;
     }
+  }
+
+  if (distance < 0.5) {
+    throw new Error('GPX tidak memiliki jarak jalur yang dapat dihitung.');
   }
 
   const metadataName = xml.getElementsByTagNameNS('*', 'name')[0]?.textContent?.trim();

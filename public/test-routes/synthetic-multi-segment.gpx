@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="PALLPULL synthetic test fixture"
+     xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>PALLPULL Synthetic Multi-Segment Test</name>
+    <desc>Fixture buatan untuk menguji elevasi, jalur berkelok, dan segmen GPX terpisah. Bukan rekaman rute nyata.</desc>
+  </metadata>
+  <trk>
+    <name>Rute Uji Multi-Segmen</name>
+    <trkseg>
+      <trkpt lat="-7.590000" lon="110.420000"><ele>900</ele></trkpt>
+      <trkpt lat="-7.590180" lon="110.420120"><ele>904</ele></trkpt>
+      <trkpt lat="-7.590300" lon="110.420320"><ele>912</ele></trkpt>
+      <trkpt lat="-7.590180" lon="110.420520"><ele>908</ele></trkpt>
+      <trkpt lat="-7.590360" lon="110.420700"><ele>920</ele></trkpt>
+    </trkseg>
+    <trkseg>
+      <trkpt lat="-7.594800" lon="110.424500"><ele>950</ele></trkpt>
+      <trkpt lat="-7.594980" lon="110.424650"><ele>947</ele></trkpt>
+      <trkpt lat="-7.595160" lon="110.424780"><ele>960</ele></trkpt>
+      <trkpt lat="-7.595340" lon="110.424900"><ele>955</ele></trkpt>
+      <trkpt lat="-7.595500" lon="110.425100"><ele>965</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

@@ -36,3 +36,17 @@ select,button{font:600 12px Inter,sans-serif}select{width:100%;padding:12px;back
 #route-progress{font-variant-numeric:tabular-nums;color:#c0df8c}
 
 #route-status{display:block;margin-top:4px;font-size:8px;letter-spacing:.5px;color:#b9d98a;font-weight:700}
+
+
+.gpx-imagery{display:grid;gap:7px;margin-top:10px;padding:10px;min-height:42px;max-height:240px;overflow-y:auto;background:#142720;border:1px solid #58705b;border-radius:4px;scroll-margin:14px}
+.gpx-imagery>strong{font-size:8px;letter-spacing:1px;color:#c0df8c}
+.gpx-imagery>p{font-size:9px;line-height:1.4;color:#aab9ae;margin:0}
+.imagery-photo{display:flex;gap:9px;align-items:center;padding:7px;background:#20352f;border:1px solid #ffffff18;min-width:0}
+.imagery-photo img{width:66px;height:50px;object-fit:cover;background:#172521;flex:none}
+.imagery-photo div{display:grid;gap:3px;min-width:0}
+.imagery-photo b{font-size:9px;color:#eef5e8}
+.imagery-photo span{font-size:8px;color:#c0df8c;font-variant-numeric:tabular-nums}
+.imagery-photo small{font-size:7px;line-height:1.35;color:#aab9ae;overflow-wrap:anywhere}
+
+
+.imagery-feature-row{font-size:8px;line-height:1.4;color:#d6dfd3;padding:4px 6px;border-left:2px solid #c0df8c;background:#20352f;overflow-wrap:anywhere}

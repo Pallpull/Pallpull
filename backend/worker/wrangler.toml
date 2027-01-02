@@ -1,0 +1,6 @@
+name = "pallpull-imagery-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-12-31"
+
+[vars]
+ALLOWED_ORIGIN = "https://pallpull.github.io"

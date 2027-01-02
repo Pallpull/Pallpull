@@ -24,3 +24,7 @@ jobs:
         run: npm ci
       - name: TypeScript and production build
         run: npm run build
+      - name: Run map geometry regression tests
+        run: npm test
+      - name: Type-check imagery Worker
+        run: npx tsc --noEmit --target ES2022 --module ESNext --lib ES2022,DOM backend/worker/src/index.ts
