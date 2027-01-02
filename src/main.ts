@@ -615,7 +615,7 @@ function prepareOsmRoutePrefetch(route: GPXRoute): void {
     const cz = Math.floor(z / OSM_CHUNK_SIZE);
     osmRouteChunkKeys.add(`${cx}:${cz}`);
   };
-  const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
+  const cosLat = longitudeScaleFactor(routeCenterLat);
   const worldPoints = route.points.map((point) => ({
     x: (point.lon - routeCenterLon) * 111320 * cosLat * worldScale,
     z: -(point.lat - routeCenterLat) * 111320 * worldScale,
@@ -649,7 +649,7 @@ function prepareOsmRoutePrefetch(route: GPXRoute): void {
 function worldToGeo(x: number, z: number): { lat: number; lon: number } {
   return {
     lat: routeCenterLat - z / (111320 * worldScale),
-    lon: routeCenterLon + x / (111320 * Math.cos(routeCenterLat * Math.PI / 180) * worldScale),
+    lon: routeCenterLon + x / (111320 * longitudeScaleFactor(routeCenterLat) * worldScale),
   };
 }
 
@@ -718,7 +718,7 @@ function renderOsmChunk(
     }
   };
   const toWorld = (point: { lat: number; lon: number }) => ({
-    x: (point.lon - routeCenterLon) * 111320 * Math.cos(routeCenterLat * Math.PI / 180) * worldScale,
+    x: (point.lon - routeCenterLon) * 111320 * longitudeScaleFactor(routeCenterLat) * worldScale,
     z: -(point.lat - routeCenterLat) * 111320 * worldScale,
   });
   for (const way of data.ways) {
@@ -1136,7 +1136,7 @@ function prepareRouteProgress(route: GPXRoute): void {
     }
   }
   const selected = selectedIndices.map((index) => route.points[index]);
-  const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
+  const cosLat = longitudeScaleFactor(routeCenterLat);
   routeWorldPoints = selected.map((point) => new THREE.Vector3(
     (point.lon - routeCenterLon) * 111320 * cosLat * worldScale,
     0,
@@ -1257,7 +1257,7 @@ gpxInput.addEventListener('change', async () => {
     const imageryPromise = fetchRouteImagery(route.points, route.segmentStartIndices, imageryController.signal);
     routeCenterLat = route.points.reduce((sum, point) => sum + point.lat, 0) / route.points.length;
     routeCenterLon = route.points.reduce((sum, point) => sum + point.lon, 0) / route.points.length;
-    const cosLat = Math.cos(routeCenterLat * Math.PI / 180);
+    const cosLat = longitudeScaleFactor(routeCenterLat);
     const projected = route.points.map((point) => ({ x: (point.lon - routeCenterLon) * 111320 * cosLat, z: -(point.lat - routeCenterLat) * 111320 }));
     const extent = projected.reduce((maximum, point) => Math.max(maximum, Math.abs(point.x), Math.abs(point.z)), 1);
     worldScale = 105 / extent;
